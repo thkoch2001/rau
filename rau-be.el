@@ -944,7 +944,7 @@ outputframe or external window."
          (client (rau--state-client rau--state)))
     (lgr-debug rau--lgr
       "New external window: id=%d title=%S max=%S min=%S parent=%S floating=%S"
-      id title max min (not (not parent-wl)) floating)
+      id title max min (not (null parent-wl)) floating)
     (ewc-object-untag client window-wl rau--tag-new-external)
     (ewc-object-tag client window-wl (if floating rau--tag-floating rau--tag-tiled))
     (if floating
