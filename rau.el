@@ -506,8 +506,8 @@ expands and thus minibuffer ends up below external window."
   "Build ui-state data to be sent to the backend."
   (let* (frames wins)
     (dolist (f (frame-list))
-      (let ((offset (+ (* rau-tool-bar-height (frame-parameter f 'tool-bar-lines))
-                       (* rau-menu-bar-height (frame-parameter f 'menu-bar-lines))))
+      (let ((offset (+ (* rau-tool-bar-height (or (frame-parameter f 'tool-bar-lines) 0))
+                       (* rau-menu-bar-height (or (frame-parameter f 'menu-bar-lines) 0))))
             (frame-id (frame-id f))
             (window-id (frame-parameter f 'rau--window-id))
             (output-id (frame-parameter f 'rau--output-id)))
