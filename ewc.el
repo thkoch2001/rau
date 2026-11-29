@@ -250,11 +250,13 @@ Untagging an object that does not carry TAG is a no-op."
   "Return non-nil if OBJECT carries TAG."
   (inline-quote (memq ,tag (ewc-object-tags ,object))))
 
-(defun ewc-first-object (client tag)
+(defun ewc-object-first (client tag)
   "Fetch the first ewc-object in CLIENT for TAG.
 This is meant to be used
 for TAGs that should only be attached to one object, e.g. global interfaces."
   (car (ewc-objects client tag)))
+
+(define-obsolete-function-alias 'ewc-first-object #'ewc-object-first "2026-11-29")
 
 (defun ewc-objects (client tag)
   "Return the list of objects in CLIENT carrying TAG.

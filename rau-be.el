@@ -292,7 +292,7 @@ See also `rau-on-wl-display-delete-id'."
            (lambda ()
              (setf (rau--state-manage-dirty-timer rau--state) nil)
              (when-let* ((client (rau--state-client rau--state))
-                         (wm-wl (ewc-first-object client 'river-window-manager-v1)))
+                         (wm-wl (ewc-object-first client 'river-window-manager-v1)))
                (rau--request wm-wl 'manage-dirty)))))))
 
 (defun rau--manage-enqueue (ewc-object request &optional args)
@@ -347,7 +347,7 @@ See also `rau-on-wl-display-delete-id'."
 
 (defun rau--request-focus (target)
   (rau--request-focus-for-seat
-   (ewc-first-object (rau--state-client rau--state) 'river-seat-v1)
+   (ewc-object-first (rau--state-client rau--state) 'river-seat-v1)
    target))
 
 (defun rau--request-focus-for-seat (seat-wl target)
@@ -367,14 +367,14 @@ TARGET is either an ewc-object, an object id or t for last focused."
 
 (defun rau--bind-parsed-keys (parsed-keys)
   (rau--bind-parsed-keys-for-seat
-   (ewc-first-object (rau--state-client rau--state) 'river-seat-v1)
+   (ewc-object-first (rau--state-client rau--state) 'river-seat-v1)
    parsed-keys))
 
 (defun rau--bind-parsed-keys-for-seat (seat-wl parsed-keys)
   "Actually bind PARSED-KEYS on SEAT-WL.
 See `rau-bind-keys' in the frontend for the public function."
   (when-let* ((client (rau--state-client rau--state))
-              (xkb-bindings-wl (ewc-first-object client 'river-xkb-bindings-v1))
+              (xkb-bindings-wl (ewc-object-first client 'river-xkb-bindings-v1))
               (seat-id (ewc-object-id seat-wl)))
     (let ((bindings (rau--make-bindings seat-wl parsed-keys))
           (existing-bindings (seq-filter
@@ -502,7 +502,7 @@ switching fullscreen between windows, call this before
   "Create a layer-shell output object for OUTPUT-WL if possible."
   (when-let* (((null (rau--output-wl-ls-output-wl output-wl)))
               (client (rau--state-client rau--state))
-              (ls-wl (ewc-first-object client 'river-layer-shell-v1))
+              (ls-wl (ewc-object-first client 'river-layer-shell-v1))
               (ls-output-wl
                (ewc-object-add client 'river-layer-shell-output-v1)))
     (setf (rau--output-wl-ls-output-wl output-wl) ls-output-wl
@@ -529,7 +529,7 @@ BUTTON.  See `rau--pointer-binding' for DATA."
   "Create a layer-shell seat object for the SEAT-WL."
   (when-let* (((null (rau--seat-wl-ls-seat-wl seat-wl)))
               (client (rau--state-client rau--state))
-              (ls-wl (ewc-first-object client 'river-layer-shell-v1))
+              (ls-wl (ewc-object-first client 'river-layer-shell-v1))
               (ls-seat-wl
                (ewc-object-add client 'river-layer-shell-seat-v1)))
     (setf (ewc-object-data ls-seat-wl) seat-wl
@@ -665,7 +665,7 @@ point where also the destroy request is sent."
 (defun rau--on-river-window-manager-v1-seat (_wm-wl args)
   (pcase-let (((map id) args)
               (client (rau--state-client rau--state)))
-    (when (ewc-first-object client 'river-seat-v1)
+    (when (ewc-object-first client 'river-seat-v1)
       (lgr-error rau--lgr "rau does not really support multi-seat"))
     (let* ((seat-wl (ewc-object-add client 'river-seat-v1 id)))
       (setf (ewc-object-data seat-wl) (rau--seat-make))
