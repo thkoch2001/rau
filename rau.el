@@ -73,7 +73,6 @@ experimental!"
 (cl-defstruct (rau--fe-state (:constructor rau--fe-state-make))
   last-send-state
   ;; task queue: list of (FN ARGS...).
-  ;; TODO: move to rau--fe-state
   task-queue
   task-timer)
 
@@ -408,7 +407,7 @@ Example:
   (:allow-when-locked \"s-c\" \"s-z\" :layout 2))
 
 This function should be run from the `rau-ready-hook'."
-  ;; TODO: check whether Rau has already been started
+  (rau--ensure-running)
   (let ((parsed-keys (rau--parse-keys keys)))
     (rau--be #'rau--bind-parsed-keys parsed-keys)))
 
@@ -551,6 +550,11 @@ expands and thus minibuffer ends up below external window."
 
 ;;; Startup
 
+(defun rau--ensure-running ()
+  "Throw user-error if Rau is not running."
+  (unless rau--fe-state
+    (user-error "Rau not running")))
+
 ;; NOTE: No need for rau-disable since this Emacs process is serving as a
 ;; Window Manager and disabling rau while keeping the Emacs process running
 ;; would result in an unresponsive user environment.
@@ -610,7 +614,6 @@ happen mostly during development.  This function assumes that
 
 (defun rau--rpc-start-backend ()
   "Start the rau backend subprocess and connect via Unix socket."
-  ;; TODO create socket in users run dir
   (let* ((sock-file
           (make-temp-name
            (expand-file-name "rau--backend-internal-"

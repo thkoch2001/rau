@@ -75,7 +75,7 @@
 
 (cl-defstruct (rau--window (:constructor rau--window-make))
   "State for a River window."
-  absolute-position ; todo: maybe move into node?
+  absolute-position
   actual-dimensions
   app-id
   dimensions
@@ -755,15 +755,17 @@ outputframe or external window."
 (defun rau--on-river-window-v1-fullscreen-requested (window-wl args)
   (when (ewc-object-tagged-p window-wl rau--tag-external)
     (pcase-let* (((map output) args)
+                 (client (rau--state-client rau--state))
                  (output-wl
                   ;; Find output for fullscreen window
                   ;; 1. optional event arg output
                   ;; 2. output showing window-wl
-                  ;; 3. TODO: output currently having focus
-                  (or (ewc-object-get (rau--state-client rau--state) output)
+                  ;; 3. default output
+                  (or (ewc-object-get client output)
                       (when-let*
                           ((frame-wl (rau--frame-wl-for-extwin-wl window-wl)))
-                        (rau--outframe-wl-output-wl frame-wl)))))
+                        (rau--outframe-wl-output-wl frame-wl))
+                      (ewc-object-get client (rau--state-default-output-id rau--state)))))
       (lgr-debug rau--lgr "Fullscreen requested for window %d, output %S."
         (ewc-object-id window-wl) output)
       (if (not output-wl)
@@ -785,17 +787,12 @@ outputframe or external window."
 
 ;;;; river-output-v1 listeners
 (defun rau--on-river-output-v1-removed (output-wl _args)
-  ;; TODO: check whether we lost focus
   (when-let* ((frame-id (rau--output-wl-frame-id output-wl)))
     (rau--fe #'rau--tasks-enqueue #'rau--task-delete-frame frame-id))
-  ;; TODO: also enqueue the below three actions, look out for race conditions
   (when-let* ((ls-output-wl (rau--output-wl-ls-output-wl output-wl)))
     (rau--request ls-output-wl 'destroy))
   (rau--remove output-wl)
   (rau--request output-wl 'destroy))
-  ;; TODO invalidate emacs-state, request new state
-
-;; TODO: listener for wl_output, e.g. to get monitor names
 
 (defun rau--on-river-output-v1-position (output-wl args)
   (pcase-let (((map x y) args))
