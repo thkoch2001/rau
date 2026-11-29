@@ -94,6 +94,12 @@
 (cl-defstruct (rau--seat (:constructor rau--seat-make))
   "State for a River seat."
   delta
+  ;; id of ewc-object for which the last focus request was sent
+  ;; This could be a focus_window or a focus_shell_surface request
+  (focus-last-id -1)
+
+  ;; nil or either an id or t for focus-last-id
+  focus-requested
   (ls-seat-wl nil :type ewc-object)
   on-op-delta
   on-op-end
@@ -102,13 +108,14 @@
 
 (cl-defstruct (rau--binding (:constructor rau--binding-make))
   "State for one global XKB binding."
+  allow-when-locked
   event
   key
   keysym
+  layout
   modifiers
   needs-focus
-  layout
-  allow-when-locked)
+  seat-wl)
 
 ;; see linux include/uapi/linux/input-event-codes.h
 ;; used to bind pointer-bindings
@@ -127,14 +134,6 @@
   (client nil :type ewc-client)
   default-output-id
   session-locked
-
-  ;;; Focus tracking.
-  ;; id of ewc-object for which the last focus request was sent
-  ;; This could be a focus_window or a focus_shell_surface request
-  (focus-last-id -1)
-
-  ;; nil or either an id or t for focus-last-id
-  focus-requested
 
   manage-dirty-timer
   ;; manage queue: list of (ewc-object 'request args) for the next manage
@@ -307,12 +306,12 @@ See also `rau-on-wl-display-delete-id'."
 
 ;;; Focus
 
-(defun rau--get-focus-target-wl ()
-  "Return Wayland window that should be focused."
+(defun rau--get-focus-target-wl (seat-wl)
+  "Return Wayland window that should be focused on SEAT-WL."
   (unwind-protect
-      (when-let* ((requested (rau--state-focus-requested rau--state))
+      (when-let* ((requested (rau--seat-wl-focus-requested seat-wl))
                   (requested-id (if (equal requested t)
-                                    (rau--state-focus-last-id rau--state)
+                                    (rau--seat-wl-focus-last-id seat-wl)
                                   requested))
                   ((not (equal -1 requested-id)))
                   (client (rau--state-client rau--state)))
@@ -321,21 +320,19 @@ See also `rau-on-wl-display-delete-id'."
           (rau--fe #'rau--tasks-enqueue #'rau--update-focus-request)
           (lgr-warn rau--lgr "focus target gone: requested=%S" requested)
           (throw 'focus-target-gone nil)))
-    (setf (rau--state-focus-requested rau--state) nil)))
+    (setf (rau--seat-wl-focus-requested seat-wl) nil)))
 
-(defun rau--reconcile-focus ()
-  "Set focus as rau--state-focus-requested."
+(defun rau--reconcile-focus (seat-wl)
+  "Set focus for SEAT-WL as rau--seat-wl-focus-requested."
   (catch 'focus-target-gone
-    (when-let* ((target-wl (rau--get-focus-target-wl))
-                (target-id (ewc-object-id target-wl))
-                (client (rau--state-client rau--state))
-                (seat-wl (ewc-first-object client 'river-seat-v1)))
+    (when-let* ((target-wl (rau--get-focus-target-wl seat-wl))
+                (target-id (ewc-object-id target-wl)))
       (lgr-debug rau--lgr "reconcile focus-window id=%d title=%s"
                  target-id
                  (rau--window-wl-title target-wl))
 
       (rau--request seat-wl 'focus-window `((window . ,target-id)))
-      (setf (rau--state-focus-last-id rau--state) target-id)
+      (setf (rau--seat-wl-focus-last-id seat-wl) target-id)
 
       (when-let* ((frame-wl (if (ewc-object-tagged-p target-wl rau--tag-external)
                                 (rau--frame-wl-for-extwin-wl target-wl)
@@ -349,23 +346,41 @@ See also `rau-on-wl-display-delete-id'."
         (rau--fe #'rau--tasks-enqueue #'rau--task-select-window target-id)))))
 
 (defun rau--request-focus (target)
-  "Request focus to TARGET.
+  (rau--request-focus-for-seat
+   (ewc-first-object (rau--state-client rau--state) 'river-seat-v1)
+   target))
+
+(defun rau--request-focus-for-seat (seat-wl target)
+  "Request focus on SEAT-WL to TARGET.
 TARGET is either an ewc-object, an object id or t for last focused."
   (when-let* ((id (if (ewc-object-p target) (ewc-object-id target) target)))
-    (setf (rau--state-focus-requested rau--state) id)
+    (setf (rau--seat-wl-focus-requested seat-wl) id)
     (rau--mark-manage-dirty)))
 
 ;;; Keybindings
 
+(defun rau--make-bindings (seat-wl parsed-keys)
+  "Make `rau--binding' structs for PARSED-KEYS on SEAT-WL."
+  (mapcar (lambda (k)
+            (apply #'rau--binding-make :seat-wl seat-wl k))
+          parsed-keys))
+
 (defun rau--bind-parsed-keys (parsed-keys)
-  "Actually bind PARSED-KEYS.  See `rau-bind-keys' for the public function."
+  (rau--bind-parsed-keys-for-seat
+   (ewc-first-object (rau--state-client rau--state) 'river-seat-v1)
+   parsed-keys))
+
+(defun rau--bind-parsed-keys-for-seat (seat-wl parsed-keys)
+  "Actually bind PARSED-KEYS on SEAT-WL.
+See `rau-bind-keys' in the frontend for the public function."
   (when-let* ((client (rau--state-client rau--state))
               (xkb-bindings-wl (ewc-first-object client 'river-xkb-bindings-v1))
-              (seat-wl (ewc-first-object client 'river-seat-v1))
               (seat-id (ewc-object-id seat-wl)))
-    (let ((bindings (mapcar (lambda (k) (apply #'rau--binding-make k)) parsed-keys))
-          (existing-bindings
-           (mapcar #'ewc-object-data (ewc-objects client 'river-xkb-binding-v1))))
+    (let ((bindings (rau--make-bindings seat-wl parsed-keys))
+          (existing-bindings (seq-filter
+                              (lambda (b) (eq seat-wl (rau--binding-seat-wl b)))
+                              (mapcar #'ewc-object-data
+                                      (ewc-objects client 'river-xkb-binding-v1)))))
       (dolist (binding bindings)
         (dolist (existing existing-bindings)
           (when (or (equal (rau--binding-key binding)
@@ -517,11 +532,11 @@ BUTTON.  See `rau--pointer-binding' for DATA."
               (ls-wl (ewc-first-object client 'river-layer-shell-v1))
               (ls-seat-wl
                (ewc-object-add client 'river-layer-shell-seat-v1)))
-    (setf (rau--seat-wl-ls-seat-wl seat-wl) ls-seat-wl)
+    (setf (ewc-object-data ls-seat-wl) seat-wl
+          (rau--seat-wl-ls-seat-wl seat-wl) ls-seat-wl)
     (rau--request ls-wl 'get-seat
                    `((id . ,(ewc-object-id ls-seat-wl))
                      (seat . ,(ewc-object-id seat-wl))))
-    (rau--fe #'rau--tasks-enqueue #'run-hooks 'rau-ready-hook)
     (rau--init-pointer-binding seat-wl
                                rau-pointer-bindings-modifiers
                                rau--btn-left
@@ -590,7 +605,8 @@ point where also the destroy request is sent."
          (rau--do 'river-output-v1 output-wl rau--state
                   (rau--ensure-ls-output output-wl))
          (rau--do 'river-seat-v1 seat-wl rau--state
-                   (rau--ensure-ls-seat seat-wl)))))))
+                  (rau--ensure-ls-seat seat-wl))
+         (rau--fe #'rau--tasks-enqueue #'run-hooks 'rau-ready-hook))))))
 
 ;;;; river-window-management-v1 Protocol
 ;;;; river-window-manager-v1 listeners
@@ -606,7 +622,9 @@ point where also the destroy request is sent."
   (rau--reconcile-frames)
   (rau--do rau--tag-new-external window-wl rau--state
            (rau--reconcile-new-external window-wl))
-  (rau--reconcile-focus)
+  ;; So far there will only ever be one seat, but why not?
+  (rau--do 'river-seat-v1 seat-wl rau--state
+           (rau--reconcile-focus seat-wl))
 
   (rau--request wm-wl 'manage-finish))
 
@@ -621,7 +639,8 @@ point where also the destroy request is sent."
 
 (defun rau--on-river-window-manager-v1-session-unlocked (_wm-wl _)
   (setf (rau--state-session-locked rau--state) nil)
-  (rau--request-focus t))
+  (rau--do 'river-seat-v1 seat-wl rau--state
+           (rau--request-focus-for-seat seat-wl t)))
 
 (defun rau--on-river-window-manager-v1-window (_wm-wl args)
   (pcase-let* (((map id) args)
@@ -646,11 +665,11 @@ point where also the destroy request is sent."
 (defun rau--on-river-window-manager-v1-seat (_wm-wl args)
   (pcase-let (((map id) args)
               (client (rau--state-client rau--state)))
-    (if (ewc-first-object client 'river-seat-v1)
-        (message "rau does not support multi-seat")
-      (let* ((seat-wl (ewc-object-add client 'river-seat-v1 id)))
-        (setf (ewc-object-data seat-wl) (rau--seat-make))
-        (rau--ensure-ls-seat seat-wl)))))
+    (when (ewc-first-object client 'river-seat-v1)
+      (lgr-error rau--lgr "rau does not really support multi-seat"))
+    (let* ((seat-wl (ewc-object-add client 'river-seat-v1 id)))
+      (setf (ewc-object-data seat-wl) (rau--seat-make))
+      (rau--ensure-ls-seat seat-wl))))
 
 ;;;; river-window-v1 listeners
 (defun rau--on-river-window-v1-closed (window-wl _args)
@@ -811,10 +830,10 @@ outputframe or external window."
 (defun rau--on-river-seat-v1-pointer-leave (seat-wl _args)
   (setf (rau--seat-wl-pointer-in-window-id seat-wl) nil))
 
-(defun rau--on-river-seat-v1-window-interaction (_seat-wl args)
+(defun rau--on-river-seat-v1-window-interaction (seat-wl args)
   (pcase-let* (((map window) args))
     (lgr-debug rau--lgr "window interaction with %d" window)
-    (rau--request-focus window)))
+    (rau--request-focus-for-seat seat-wl window)))
 
 (defun rau--on-river-seat-v1-op-delta (seat-wl args)
   (pcase-let* (((map dx dy) args)
@@ -862,13 +881,14 @@ outputframe or external window."
       ;; If focus is with external window then switch to underlying emacs
       ;; frame such that following keypresses go to emacs
       (when-let* (needs-focus
-                  (window-id (rau--state-focus-last-id rau--state))
+                  (seat-wl (rau--binding-wl-seat-wl binding-wl))
+                  (window-id (rau--seat-wl-focus-last-id seat-wl))
                   (client (rau--state-client rau--state))
                   (window-wl (ewc-object-get client window-id))
                   ((ewc-object-tagged-p window-wl rau--tag-external))
                   (target-wl (rau--frame-wl-for-extwin-wl window-wl)))
         (lgr-debug rau--lgr "switch focus to emacs frame for key pressed.")
-        (rau--request-focus target-wl)))))
+        (rau--request-focus-for-seat seat-wl target-wl)))))
 
 ;;;; river-layer-shell-v1 protocol
 ;;;; river-layer-shell-output-v1 listeners
@@ -878,9 +898,9 @@ outputframe or external window."
           (rau--ls-output-wl-non-excl-dimensions ls-output-wl) `(,width . ,height))))
 
 ;;;; river-layer-shell-seat-v1 listeners
-(defun rau--on-river-layer-shell-seat-v1-focus-none (_ls-seat-wl _args)
+(defun rau--on-river-layer-shell-seat-v1-focus-none (ls-seat-wl _args)
   "Give focus back to the last window that had it."
-  (rau--request-focus t))
+  (rau--request-focus-for-seat (ewc-object-data ls-seat-wl) t))
 
 ;;; Manage cycle
 
