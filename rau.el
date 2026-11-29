@@ -30,6 +30,7 @@
 (require 'server)
 
 (declare-function rau--bind-parsed-keys "rau-be" (parsed-keys))
+(declare-function rau--focus-last-floating "rau-be" ())
 (declare-function rau--manage-enqueue "rau-be" (ewc-object request &optional args))
 (declare-function rau--mark-manage-dirty "rau-be" ())
 (declare-function rau--request-focus "rau-be" (target))
@@ -492,6 +493,11 @@ expands and thus minibuffer ends up below external window."
                 (new-buffer (other-buffer current-buffer t)))
       (lgr-trace rau--lgr "switching initial-frame buffer to %S" (buffer-name new-buffer))
       (set-window-buffer window new-buffer))))
+
+(defun rau-focus-last-floating ()
+  "Focus the floating window that last appeared."
+  (interactive)
+  (rau--be #'rau--focus-last-floating))
 
 (defun rau-toggle-fullscreen ()
   "Toggle fullscreen for the currently focused external window."

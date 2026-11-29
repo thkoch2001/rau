@@ -135,6 +135,10 @@
   default-output-id
   session-locked
 
+  ;; least recently created floating window
+  ;; might point to a deleted window!
+  last-floating-window-id
+
   manage-dirty-timer
   ;; manage queue: list of (ewc-object 'request args) for the next manage
   ;; cycle
@@ -344,6 +348,12 @@ See also `rau-on-wl-display-delete-id'."
 
       (when-let* (((ewc-object-tagged-p target-wl rau--tag-external)))
         (rau--fe #'rau--tasks-enqueue #'rau--task-select-window target-id)))))
+
+(defun rau--focus-last-floating ()
+  (when-let* ((id (rau--state-last-floating-window-id rau--state))
+              (client (rau--state-client rau--state))
+              (window-wl (ewc-object-get client id)))
+    (rau--request-focus id)))
 
 (defun rau--request-focus (target)
   (rau--request-focus-for-seat
@@ -925,6 +935,7 @@ outputframe or external window."
         (lgr-debug rau--lgr "no frame found for output, waiting for client state.")))))
 
 (defun rau--setup-window-floating (window-wl)
+  (setf (rau--state-last-floating-window-id rau--state) (ewc-object-id window-wl))
   (rau--request window-wl 'set-tiled '((edges . 0)))
   ;; propose 0, allow window do decide its own dimensions
   (rau--request window-wl 'propose-dimensions '((width . 0) (height . 0)))
