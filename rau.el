@@ -207,7 +207,14 @@ wrap it in a `with-current-buffer'."
   "Delete frame by FRAME-ID."
   (lgr-info rau--lgr "task delete frame with frame-id %S" frame-id)
   (when-let* ((emacs-frame (frame-by-id frame-id)))
-    (delete-frame emacs-frame)))
+    (condition-case-unless-debug _
+        (delete-frame emacs-frame)
+      ;; the last frame can not be deleted, thus make it eligible to be picked
+      ;; up again for a new output
+      (t (when (framep emacs-frame)
+           (modify-frame-parameters emacs-frame
+                                    '((rau--output-id . nil)
+                                      (rau--window-id . nil))))))))
 
 (defun rau--task-kill-buffer (window-id)
   "Remove kill inhibiting hook in buffer for WINDOW-ID and kill buffer."
