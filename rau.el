@@ -110,9 +110,9 @@ Emacs frame."
                   (window-system . pgtk)
                   ;; avoid showing the same rau buffer twice
                   (buffer-predicate . rau--buffer-predicate))))
-    (unless rau-menu-bar-height
+    (unless (and (integerp rau-menu-bar-height) (> rau-menu-bar-height 0))
       (push '(menu-bar-lines . 0) params))
-    (unless rau-tool-bar-height
+    (unless (and (integerp rau-tool-bar-height) (> rau-tool-bar-height 0))
       (push '(tool-bar-lines . 0) params))
     params))
 
@@ -519,8 +519,8 @@ expands and thus minibuffer ends up below external window."
   "Build ui-state data to be sent to the backend."
   (let* (frames wins)
     (dolist (f (frame-list))
-      (let ((offset (+ (* rau-tool-bar-height (or (frame-parameter f 'tool-bar-lines) 0))
-                       (* rau-menu-bar-height (or (frame-parameter f 'menu-bar-lines) 0))))
+      (let ((offset (+ (* (or rau-tool-bar-height 0) (or (frame-parameter f 'tool-bar-lines) 0))
+                       (* (or rau-menu-bar-height 0) (or (frame-parameter f 'menu-bar-lines) 0))))
             (frame-id (frame-id f))
             (window-id (frame-parameter f 'rau--window-id))
             (output-id (frame-parameter f 'rau--output-id)))
