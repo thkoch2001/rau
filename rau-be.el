@@ -636,7 +636,7 @@ point where also the destroy request is sent."
 (defun rau--on-river-window-manager-v1-manage-start (wm-wl _)
   (rau--queue-send (rau--state-manage-queue rau--state))
   (setf (rau--state-manage-queue rau--state) nil)
-  (rau--reconcile-frames)
+  (rau--reconcile-frame-dimensions)
   (rau--do rau--tag-new-external window-wl rau--state
            (rau--reconcile-new-external window-wl))
   ;; So far there will only ever be one seat, but why not?
@@ -918,8 +918,7 @@ outputframe or external window."
 
 ;;; Manage cycle
 
-(defun rau--reconcile-frames ()
-  "Ensure each output gets one maximized Emacs frame."
+(defun rau--reconcile-frame-dimensions ()
   (let ((client (rau--state-client rau--state)))
     (rau--do 'river-output-v1 output-wl rau--state
       (lgr-trace rau--lgr "reconcile output: id=%d." (ewc-object-id output-wl))
