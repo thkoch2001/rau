@@ -20,7 +20,7 @@
 
 (declare-function rau--task-assign-emacs-frame "rau" (output-id))
 (declare-function rau--task-consume-key-event "rau" (event needs-focus))
-(declare-function rau--task-delete-frame "rau" (frame-id))
+(declare-function rau--task-delete-frame "rau" (frame-id output-id))
 (declare-function rau--task-kill-buffer "rau" (window-id))
 (declare-function rau--task-link-emacs-frame-to-window "rau" (title window-id))
 (declare-function rau--task-rename-buffer "rau" (window-id name))
@@ -275,6 +275,13 @@ STATE is evaluated once and bound to that same name within BODY."
   "Remove OBJECT-WL from ewc objects table.
 See also `rau-on-wl-display-delete-id'."
   (ewc-object-remove (rau--state-client rau--state) object-wl))
+
+(defun rau--destroy (object-id)
+  "Send destroy request for OBJECT-ID and remove object from ewc client."
+  (when-let* ((client (rau--state-client rau--state))
+              (object-wl (ewc-object-get client object-id)))
+    (rau--remove object-wl)
+    (rau--request object-wl 'destroy)))
 
 (defun rau--request (object-wl request &optional arguments)
   "Send REQUEST on OBJECT-WL (or id) using the current rau Wayland client."
@@ -687,8 +694,6 @@ point where also the destroy request is sent."
     (rau--fe #'rau--tasks-enqueue #'rau--task-kill-buffer (ewc-object-id window-wl)))
   (when-let* ((node-wl (rau--window-wl-node-wl window-wl)))
     (rau--request node-wl 'destroy))
-  (rau--remove window-wl)
-  (rau--request window-wl 'destroy)
 
   ;; Reset fullscreen on output if window was fullscreen.
   (when (ewc-object-tagged-p window-wl rau--tag-external)
@@ -816,12 +821,11 @@ outputframe or external window."
 
 ;;;; river-output-v1 listeners
 (defun rau--on-river-output-v1-removed (output-wl _args)
-  (when-let* ((frame-id (rau--output-wl-frame-id output-wl)))
-    (rau--fe #'rau--tasks-enqueue #'rau--task-delete-frame frame-id))
+  (when-let* ((frame-id (rau--output-wl-frame-id output-wl))
+              (output-id (ewc-object-id output-wl)))
+    (rau--fe #'rau--tasks-enqueue #'rau--task-delete-frame frame-id output-id))
   (when-let* ((ls-output-wl (rau--output-wl-ls-output-wl output-wl)))
-    (rau--request ls-output-wl 'destroy))
-  (rau--remove output-wl)
-  (rau--request output-wl 'destroy))
+    (rau--request ls-output-wl 'destroy)))
 
 (defun rau--on-river-output-v1-position (output-wl args)
   (pcase-let (((map x y) args))

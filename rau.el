@@ -30,6 +30,7 @@
 (require 'server)
 
 (declare-function rau--bind-parsed-keys "rau-be" (parsed-keys))
+(declare-function rau--destroy "rau-be" (object-id))
 (declare-function rau--focus-last-floating "rau-be" ())
 (declare-function rau--manage-enqueue "rau-be" (ewc-object request &optional args))
 (declare-function rau--mark-manage-dirty "rau-be" ())
@@ -203,8 +204,8 @@ wrap it in a `with-current-buffer'."
   (when needs-focus
     (add-hook 'post-command-hook #'rau--recover-focus-after-binding-pressed)))
 
-(defun rau--task-delete-frame (frame-id)
-  "Delete frame by FRAME-ID."
+(defun rau--task-delete-frame (frame-id output-id)
+  "Delete frame by FRAME-ID and call `rau--destroy' for OUTPUT-ID."
   (lgr-info rau--lgr "task delete frame with frame-id %S" frame-id)
   (when-let* ((emacs-frame (frame-by-id frame-id)))
     (condition-case-unless-debug _
@@ -214,14 +215,16 @@ wrap it in a `with-current-buffer'."
       (t (when (frame-live-p emacs-frame)
            (modify-frame-parameters emacs-frame
                                     '((rau--output-id . nil)
-                                      (rau--window-id . nil))))))))
+                                      (rau--window-id . nil)))))))
+  (rau--be #'rau--destroy output-id))
 
 (defun rau--task-kill-buffer (window-id)
   "Remove kill inhibiting hook in buffer for WINDOW-ID and kill buffer."
   (when-let* ((buffer (rau--buffer-for-window-id window-id)))
     (with-current-buffer buffer
       (remove-hook 'kill-buffer-query-functions #'rau--buffer-killed t))
-    (kill-buffer buffer)))
+    (kill-buffer buffer))
+  (rau--be #'rau--destroy window-id))
 
 (defun rau--task-link-emacs-frame-to-window (title window-id)
   "Link Emacs frame with name TITLE to Wayland window with WINDOW-ID."
