@@ -213,9 +213,7 @@ wrap it in a `with-current-buffer'."
       ;; the last frame can not be deleted, thus make it eligible to be picked
       ;; up again for a new output
       (t (when (frame-live-p emacs-frame)
-           (modify-frame-parameters emacs-frame
-                                    '((rau--output-id . nil)
-                                      (rau--window-id . nil)))))))
+           (set-frame-parameter emacs-frame 'rau--output-id nil)))))
   (rau--be #'rau--destroy output-id))
 
 (defun rau--task-kill-buffer (window-id)
