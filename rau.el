@@ -569,6 +569,17 @@ expands and thus minibuffer ends up below external window."
   (unless rau--fe-state
     (user-error "Rau not running")))
 
+(defun rau--safeguards ()
+  "Apply configurations to safeguard this Emacs instance.
+Mostly this should protect against accidental termination.  This is a
+separate function so that it can be overridden for testing."
+  (unless confirm-kill-emacs
+    (setq confirm-kill-emacs #'yes-or-no-p))
+  (rau--global-unset-key-if "C-x C-c" 'save-buffers-kill-terminal)
+  (rau--global-unset-key-if "C-z" 'suspend-frame)
+  (rau--global-unset-key-if "C-x C-z" 'suspend-frame)
+  (rau--global-unset-key-if "C-x 5 0" 'delete-frame #'rau--save-delete-frame))
+
 ;; NOTE: No need for rau-disable since this Emacs process is serving as a
 ;; Window Manager and disabling rau while keeping the Emacs process running
 ;; would result in an unresponsive user environment.
@@ -583,19 +594,13 @@ Call this function once when starting Emacs inside of river."
     (user-error "Rau is already running"))
   (setq rau--fe-state (rau--fe-state-make))
 
-  (unless confirm-kill-emacs
-    (setq confirm-kill-emacs #'yes-or-no-p))
-  (rau--global-unset-key-if "C-x C-c" 'save-buffers-kill-terminal)
-  (rau--global-unset-key-if "C-z" 'suspend-frame)
-  (rau--global-unset-key-if "C-x C-z" 'suspend-frame)
-  (rau--global-unset-key-if "C-x 5 0" 'delete-frame #'rau--save-delete-frame)
-
-  (message "Launching rau (pure Elisp) ...")
   (unless (= 1 (length (frame-list)))
     (user-error "There should be exactly one frame when starting Rau"))
-
   (modify-frame-parameters nil (rau--make-outputframe-parameters))
 
+  (message "Launching rau (pure Elisp) ...")
+
+  (rau--safeguards)
   (rau--rpc-start-backend)
 
   (add-hook 'window-state-change-hook #'rau--window-state-change-handler)
