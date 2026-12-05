@@ -551,16 +551,18 @@ expands and thus minibuffer ends up below external window."
 
 (defun rau--window-state-change-handler ()
   "Update UI-state and focus any time Emacs window configuration changes."
-  (rau--send-fe-ui-state)
-  (rau--update-focus-request)
+  (if (not rau--rpc-proc)
+      (lgr-warn rau--lgr "window-state-change-handler called while rau--rpc-proc still nil")
+    (rau--send-fe-ui-state)
+    (rau--update-focus-request)
 
-  ;; Schedule a river manage cycle and thus a reconciliation cycle.
-  ;; This is necessary for external windows to resize when the minibuffer
-  ;; expands.  This needs to be added to the global hook since local hooks
-  ;; don't get called for windows that disappear.  Also
-  ;; window-size-change-functions does not get called when minibuffer expands
-  ;; and thus minibuffer ends up below external window.
-  (rau--be #'rau--mark-manage-dirty))
+    ;; Schedule a river manage cycle and thus a reconciliation cycle.
+    ;; This is necessary for external windows to resize when the minibuffer
+    ;; expands.  This needs to be added to the global hook since local hooks
+    ;; don't get called for windows that disappear.  Also
+    ;; window-size-change-functions does not get called when minibuffer expands
+    ;; and thus minibuffer ends up below external window.
+    (rau--be #'rau--mark-manage-dirty)))
 
 ;;; Startup
 
@@ -601,10 +603,11 @@ Call this function once when starting Emacs inside of river."
   (message "Launching rau (pure Elisp) ...")
 
   (rau--safeguards)
-  (rau--rpc-start-backend)
 
   (add-hook 'window-state-change-hook #'rau--window-state-change-handler)
-  (add-hook 'after-make-frame-functions #'rau--initial-frame-buffer))
+  (add-hook 'after-make-frame-functions #'rau--initial-frame-buffer)
+
+  (rau--rpc-start-backend))
 
 ;;; RPC State
 
