@@ -1047,37 +1047,31 @@ outputframe or external window."
       (rau--render-enqueue node-wl 'set-position (rau--cons-as absolute-position 'x 'y))
       ;; Place window above the Emacs outputframe window but not at the top
       ;; In theory this should leave the top for floating windows
-      (rau--render-enqueue node-wl 'place-above `((other . ,frame-node-id)))
-      t)))
+      (rau--render-enqueue node-wl 'place-above `((other . ,frame-node-id))))))
 
 (defun rau--update-window-tiled (window-wl frame-id position dimensions)
   (lgr-trace rau--lgr "Updating window id=%d frame-id=%s position=%S dimensions=%S"
     (ewc-object-id window-wl) frame-id position dimensions)
-  (let ((dirty))
-    ;; frame-id must be updated before updating position!
-    (setf (rau--window-wl-frame-id window-wl) frame-id)
-    (unless (equal dimensions (rau--window-wl-dimensions window-wl))
-      (rau--manage-enqueue window-wl
-                           'propose-dimensions
-                           (rau--cons-as dimensions 'width 'height))
-      (rau--render-enqueue window-wl 'set-clip-box
+  ;; frame-id must be updated before updating position!
+  (setf (rau--window-wl-frame-id window-wl) frame-id)
+  (unless (equal dimensions (rau--window-wl-dimensions window-wl))
+    (rau--manage-enqueue window-wl
+                         'propose-dimensions
+                         (rau--cons-as dimensions 'width 'height))
+    (rau--render-enqueue window-wl 'set-clip-box
                          `((x . 0)
                            (y . 0)
                            (width . ,(car dimensions))
                            (height . ,(cdr dimensions))))
-      (setf (rau--window-wl-dimensions window-wl) dimensions
-            dirty t))
+    (setf (rau--window-wl-dimensions window-wl) dimensions))
     (condition-case-unless-debug err
-        (when (rau--update-window-tiled-position window-wl position)
-          (setq dirty t))
+        (rau--update-window-tiled-position window-wl position)
       (error (lgr-error rau--lgr "Error positioning window id=%d: %S"
-                        (ewc-object-id window-wl) err)))
-    dirty))
+                        (ewc-object-id window-wl) err))))
 
 (defun rau--update-fe-ui-state (state)
   (pcase-let* ((client (rau--state-client rau--state))
                (`[,frames ,wins] state)
-               (dirty nil)
                (frame-without-window nil)
                (visible nil))
     (lgr-debug rau--lgr "Update fe-ui state %d frames, %d wins"
@@ -1097,9 +1091,8 @@ outputframe or external window."
       (pcase-let* ((`[,window-id ,frame-id ,position ,dimensions] win)
                    (window-wl (ewc-object-get client window-id)))
         (push window-id visible)
-        (when (and window-wl
-                   (rau--update-window-tiled window-wl frame-id position dimensions))
-          (setq dirty t))))
+        (when window-wl
+             (rau--update-window-tiled window-wl frame-id position dimensions))))
     ;; Hide all tiled windows that still have a position and were not received
     (dolist (window-wl (ewc-objects client rau--tag-tiled))
       (when (and (or frame-without-window (rau--window-wl-position window-wl))
@@ -1108,9 +1101,8 @@ outputframe or external window."
         (setf (rau--window-wl-absolute-position window-wl) nil
               (rau--window-wl-dimensions window-wl) nil
               (rau--window-wl-frame-id window-wl) nil
-              (rau--window-wl-position window-wl) nil
-              dirty t)))
-    (when dirty (rau--mark-manage-dirty))))
+              (rau--window-wl-position window-wl) nil)))
+    (rau--mark-manage-dirty)))
 
 (defun rau--connect-river ()
   (let* ((interfaces (rau--read-protocols))
