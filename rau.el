@@ -648,6 +648,7 @@ happen mostly during development.  This function assumes that
                     ,@init-file-args
                     "--eval=(rau-be-main)"
                     ,sock-file)))
+    (server-ensure-safe-dir server-socket-dir) ; calls mkdir
     (make-process :name "rau-backend"
                   :command command
                   :buffer " *rau-backend-stdout*"
