@@ -476,15 +476,6 @@ This function should be run from the `rau-ready-hook'."
     (rau--be #'rau--manage-enqueue rau--window-id 'close)
     nil))
 
-(defun rau--window-configuration-change-handler ()
-  "Schedule a river manage cycle and thus a reconciliation cycle.
-This is necessary for external windows to resize when the minibuffer
-expands.  This needs to be added to the global hook since local hooks
-don't get called for windows that disappear.  Also
-`window-size-change-functions' does not get called when minibuffer
-expands and thus minibuffer ends up below external window."
-  (rau--be #'rau--mark-manage-dirty))
-
 (defun rau--buffer-predicate (buffer)
   "Avoid showing a rau BUFFER."
   (or (not (with-current-buffer buffer (derived-mode-p 'rau-mode)))
