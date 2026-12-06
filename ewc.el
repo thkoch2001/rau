@@ -52,6 +52,10 @@
 (defvar ewc--lgr nil
   "The lgr instance for ewc, assigned in `ewc-connect'.")
 
+(eval-and-compile
+  (defconst ewc--id-range-server-start #xff000000
+    "Start of the id range for wayland objects allocated by the server."))
+
 ;;; Read Wayland XML protocols
 
 ;; bindat internal state variables.
@@ -201,21 +205,36 @@ This function was defined by ewc-define-data-accessors macro."
     `(progn ,@(nreverse forms))))
 
 (cl-defstruct (ewc-client (:constructor ewc-client-make)
-                           (:copier nil))
+                          (:copier nil))
   "Global state of the Wayland client.
 
-NEW-ID is the next client-allocated object id.
+FREE-IDS list of client ids available for reuse
+MAX-ID is the highest client-allocated object id used so far.
 TABLE maps object ids to `ewc-object' structs.
 TAGS maps tag symbols to lists of ewc-object structs.
 INTERFACES is a hash table of Wayland interfaces as returned by `ewc-read'.
 RX holds incomplete incoming Wayland bytes."
-  (new-id 0 :type integer)
+  (max-id 0 :type integer)
   (connection)
+  free-ids
   (table (make-hash-table) :type hash-table :read-only t)
   (tags (make-hash-table :test 'eq) :type hash-table :read-only t)
   (interfaces nil :type hash-table :read-only t)
   (listeners nil :type list)
   (rx "" :type string))
+
+(define-inline ewc-client-id-p (id)
+  (inline-quote (< ,id ,ewc--id-range-server-start)))
+
+(defun ewc--client-get-id (client)
+  (if-let* ((id (pop (ewc-client-free-ids client))))
+      (if (ewc-object-get client id)
+          (error "client object id %d should be free but is still in use" id)
+        id)
+    (let ((id (cl-incf (ewc-client-max-id client))))
+      (unless (ewc-client-id-p id)
+        (error "Exhausted client ids"))
+      id)))
 
 (defun ewc-interface-version (client interface)
   "Return the XML-declared version of INTERFACE in CLIENT."
@@ -289,12 +308,14 @@ removed) is a no-op."
 If no ID is provided, a client initiated id is generated.
 
 Returns the newly created object."
+  (when (and id (ewc-client-id-p id))
+    (error "ewc-object-add called with client id"))
   (let* ((interface-def (gethash interface (ewc-client-interfaces client))))
     (unless interface-def
       (error "ewc: Unknown interface %s (underline?)" interface))
 
     (pcase-let* ((`(,_version ,events ,requests) interface-def)
-                 (id (or id (cl-incf (ewc-client-new-id client))))
+                 (id (or id (ewc--client-get-id client)))
                  (object (ewc-object-make
                           :interface interface
                           :id id
