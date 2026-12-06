@@ -589,17 +589,6 @@ BUTTON.  See `rau--pointer-binding' for DATA."
                  (ewc-object-interface object)
                  (ewc-object-tags object)))))
 
-(defun rau--on-wl-display-delete-id (_display-wl args)
-  "Server acknowledges deletion of object created by client.
-Note that server does not send this event for objects created by
-server (e.g. window, output).  Thus object removal must be done at the
-point where also the destroy request is sent."
-  (pcase-let (((map id) args)
-              (client (rau--state-client rau--state)))
-    (ewc-object-remove-id client id)
-    ;; TODO: move the delete-id handler into ewc as this is ewc-private code
-    (push id (ewc-client-free-ids client))))
-
 ;;;; wl-registry listeners
 (defun rau--on-wl-registry-global (registry-wl args)
   (pcase-let (((map name interface version) args))

@@ -283,12 +283,6 @@ The result is a copy, so callers may mutate it and may remove
 objects from CLIENT while iterating over it."
   (copy-sequence (gethash tag (ewc-client-tags client))))
 
-(defun ewc-object-remove-id (client id)
-  "Shorthand to get object of CLIENT with ID and call ewc-object-remove."
-  (if-let* ((object (ewc-object-get client id)))
-      (ewc-object-remove client object)
-    (message "ewc: no object to remove with id %d." id)))
-
 (defun ewc-object-remove (client object)
   "Remove OBJECT from CLIENT's table and from all of its tag lists.
 Idempotent: removing an object that was never added (or was already
@@ -337,6 +331,19 @@ Returns the newly created object."
                           event
                           (ewc-object-interface object))))
 
+;;; ewc event listeners
+
+(defun ewc--on-wl-display-delete-id (client _display-wl args)
+  "Server acknowledges deletion of object created by client.
+Note that server does not send this event for objects created by
+server (e.g. window, output)."
+  (pcase-let (((map id) args))
+    (unless (ewc-client-id-p id)
+      (error "server sent delete-id for server object id"))
+    (when-let* ((object (ewc-object-get client id)))
+      (ewc-object-remove client object))
+    (push id (ewc-client-free-ids client))))
+
 ;;; Wire messages
 
 (defun ewc-to-utf8 (s)
@@ -352,6 +359,12 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
                (len uint 16 t))
   "Wayland message header.")
 
+(defun ewc--get-ewc-listener (interface event)
+  ;; TODO a macro should generate this function and inline it
+  (cl-case interface
+    (wl-display (cl-case event
+                  (delete-id #'ewc--on-wl-display-delete-id)))))
+
 (defun ewc--event (client str _str-len idx)
   "Parse one Wayland event message STR in CLIENT."
   (pcase-let* ((bindat-idx idx)
@@ -366,27 +379,29 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
                     (error "ewc: Illegal event opcode=%d for if=%s"
                            opcode (ewc-object-interface object))))
                (spec (nth opcode events))
+               (interface (ewc-object-interface object))
+               (event (car spec))
+               (ewc-listener (ewc--get-ewc-listener interface event))
                (listeners (ewc-object-listeners object))
                ;; listeners vector is as long as ewc-object-events
                (listener (aref listeners opcode))
                (ue (cdr spec))
-               (args (and listener ue (funcall ue))))
+               (args (and ue (or ewc-listener listener)
+                          (funcall ue))))
 
     (lgr-debug ewc--lgr "ewc: event id=%d if=%s opcode=%s (%s) args=%S"
-               id
-               (ewc-object-interface object)
-               opcode (car spec) args)
+               id interface opcode event args)
+
+    (when ewc-listener
+      (funcall ewc-listener client object args))
 
     (if listener
         (condition-case-unless-debug err
             (funcall listener object args)
           (error (lgr-error ewc--lgr "ewc: listener error id=%d if=%s opcode=%s (%s): %S"
-                            id
-                            (ewc-object-interface object)
-                            opcode (car spec) err)))
+                            id interface opcode event err)))
       (lgr-trace ewc--lgr "ewc: no listener if=%s opcode=%s (%s)"
-                 (ewc-object-interface object)
-                 opcode (car spec)))))
+                 interface opcode event))))
 
 (defun ewc--pack (object-id request-def arguments)
   "Build message for OBJECT-ID and REQUEST-DEF with ARGUMENTS."
