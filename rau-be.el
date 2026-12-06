@@ -576,55 +576,53 @@ BUTTON.  See `rau--pointer-binding' for DATA."
 
 ;;;; wayland protocol
 ;;;; wl-display listeners
-(defun rau--on-wl-display-error (_display-wl args)
-  (pcase-let (((map object-id code message) args))
-    (lgr-error rau--lgr "wl_display error: object-id=%d code=%d message=%s"
+(defun rau--on-wl-display-error (_display-wl object-id code message)
+  (lgr-error rau--lgr "wl_display error: object-id=%d code=%d message=%s"
+             object-id
+             code
+             (ewc-to-utf8 message))
+  (when-let* ((client (rau--state-client rau--state))
+              (object (ewc-object-get client object-id)))
+    (lgr-error rau--lgr "object id=%d interface=%s tags=%S"
                object-id
-               code
-               (ewc-to-utf8 message))
-    (when-let* ((client (rau--state-client rau--state))
-                (object (ewc-object-get client object-id)))
-      (lgr-error rau--lgr "object id=%d interface=%s tags=%S"
-                 object-id
-                 (ewc-object-interface object)
-                 (ewc-object-tags object)))))
+               (ewc-object-interface object)
+               (ewc-object-tags object))))
 
 ;;;; wl-registry listeners
-(defun rau--on-wl-registry-global (registry-wl args)
-  (pcase-let (((map name interface version) args))
-    (when-let* ((ifsym (intern (string-replace "_" "-" interface)))
-                (client (rau--state-client rau--state))
-                ((member interface rau--global-binds))
-                (xml-version (ewc-interface-version client ifsym))
-                (bind-version
-                 (if xml-version (min version xml-version) version))
-                (global (ewc-object-add client ifsym)))
+(defun rau--on-wl-registry-global (registry-wl name interface version)
+  (when-let* ((ifsym (intern (string-replace "_" "-" interface)))
+              (client (rau--state-client rau--state))
+              ((member interface rau--global-binds))
+              (xml-version (ewc-interface-version client ifsym))
+              (bind-version
+               (if xml-version (min version xml-version) version))
+              (global (ewc-object-add client ifsym)))
 
-      (lgr-debug rau--lgr "rau: binding global %s version %s" interface bind-version)
-      (rau--request registry-wl 'bind
-                     `((name . ,name)
-                       (interface-len . ,(1+ (string-bytes interface)))
-                       (interface . ,interface)
-                       (version . ,bind-version)
-                       (id . ,(ewc-object-id global))))
-      (pcase ifsym
-        ('river-layer-shell-v1
-         ;; Attach layer-shell objects to existing outputs/seats in STATE."
-         (rau--do 'river-output-v1 output-wl rau--state
-                  (rau--ensure-ls-output output-wl))
-         (rau--do 'river-seat-v1 seat-wl rau--state
-                  (rau--ensure-ls-seat seat-wl))
-         (rau--fe #'rau--tasks-enqueue #'run-hooks 'rau-ready-hook))))))
+    (lgr-debug rau--lgr "rau: binding global %s version %s" interface bind-version)
+    (rau--request registry-wl 'bind
+                  `((name . ,name)
+                    (interface-len . ,(1+ (string-bytes interface)))
+                    (interface . ,interface)
+                    (version . ,bind-version)
+                    (id . ,(ewc-object-id global))))
+    (pcase ifsym
+      ('river-layer-shell-v1
+       ;; Attach layer-shell objects to existing outputs/seats in STATE."
+       (rau--do 'river-output-v1 output-wl rau--state
+                (rau--ensure-ls-output output-wl))
+       (rau--do 'river-seat-v1 seat-wl rau--state
+                (rau--ensure-ls-seat seat-wl))
+       (rau--fe #'rau--tasks-enqueue #'run-hooks 'rau-ready-hook)))))
 
 ;;;; river-window-management-v1 Protocol
 ;;;; river-window-manager-v1 listeners
-(defun rau--on-river-window-manager-v1-unavailable (_wm-wl _)
+(defun rau--on-river-window-manager-v1-unavailable (_wm-wl)
   (message "rau: WM event unavailable"))
 
-(defun rau--on-river-window-manager-v1-finished (_wm-wl _)
+(defun rau--on-river-window-manager-v1-finished (_wm-wl)
   (message "rau: WM event finished"))
 
-(defun rau--on-river-window-manager-v1-manage-start (wm-wl _)
+(defun rau--on-river-window-manager-v1-manage-start (wm-wl)
   (rau--queue-send (rau--state-manage-queue rau--state))
   (setf (rau--state-manage-queue rau--state) nil)
   (rau--reconcile-frame-dimensions)
@@ -636,43 +634,40 @@ BUTTON.  See `rau--pointer-binding' for DATA."
 
   (rau--request wm-wl 'manage-finish))
 
-(defun rau--on-river-window-manager-v1-render-start (wm-wl _)
+(defun rau--on-river-window-manager-v1-render-start (wm-wl)
   (rau--queue-send (rau--state-render-queue rau--state))
   (setf (rau--state-render-queue rau--state) nil)
   (rau--render-frames)
   (rau--request wm-wl 'render-finish))
 
-(defun rau--on-river-window-manager-v1-session-locked (_wm-wl _)
+(defun rau--on-river-window-manager-v1-session-locked (_wm-wl)
   (setf (rau--state-session-locked rau--state) t))
 
-(defun rau--on-river-window-manager-v1-session-unlocked (_wm-wl _)
+(defun rau--on-river-window-manager-v1-session-unlocked (_wm-wl)
   (setf (rau--state-session-locked rau--state) nil)
   (rau--do 'river-seat-v1 seat-wl rau--state
            (rau--request-focus-for-seat seat-wl t)))
 
-(defun rau--on-river-window-manager-v1-window (_wm-wl args)
-  (pcase-let* (((map id) args)
-               (client (rau--state-client rau--state))
-               (window-wl (ewc-object-add client
-                                          'river-window-v1
-                                          id))
-               (node-wl (ewc-object-add client 'river-node-v1))
-               (window-data (rau--window-make :node-wl node-wl)))
+(defun rau--on-river-window-manager-v1-window (_wm-wl id)
+  (let* ((client (rau--state-client rau--state))
+         (window-wl (ewc-object-add client
+                                    'river-window-v1
+                                    id))
+         (node-wl (ewc-object-add client 'river-node-v1))
+         (window-data (rau--window-make :node-wl node-wl)))
     (setf (ewc-object-data window-wl) window-data)
     (rau--request window-wl 'get-node
                   `((id . ,(ewc-object-id node-wl))))))
 
-(defun rau--on-river-window-manager-v1-output (_wm-wl args)
-  (pcase-let* (((map id) args)
-               (client (rau--state-client rau--state))
-               (output-wl (ewc-object-add client 'river-output-v1 id)))
+(defun rau--on-river-window-manager-v1-output (_wm-wl id)
+  (let* ((client (rau--state-client rau--state))
+         (output-wl (ewc-object-add client 'river-output-v1 id)))
     (setf (ewc-object-data output-wl) (rau--output-make))
     (rau--fe #'rau--tasks-enqueue #'rau--task-assign-emacs-frame id)
     (rau--ensure-ls-output output-wl)))
 
-(defun rau--on-river-window-manager-v1-seat (_wm-wl args)
-  (pcase-let (((map id) args)
-              (client (rau--state-client rau--state)))
+(defun rau--on-river-window-manager-v1-seat (_wm-wl id)
+  (let ((client (rau--state-client rau--state)))
     (when (ewc-object-first client 'river-seat-v1)
       (lgr-error rau--lgr "rau does not really support multi-seat"))
     (let* ((seat-wl (ewc-object-add client 'river-seat-v1 id)))
@@ -680,7 +675,7 @@ BUTTON.  See `rau--pointer-binding' for DATA."
       (rau--ensure-ls-seat seat-wl))))
 
 ;;;; river-window-v1 listeners
-(defun rau--on-river-window-v1-closed (window-wl _args)
+(defun rau--on-river-window-v1-closed (window-wl)
   (when-let* (((ewc-object-tagged-p window-wl rau--tag-tiled)))
     (rau--fe #'rau--tasks-enqueue #'rau--task-kill-buffer (ewc-object-id window-wl)))
   (when-let* ((node-wl (rau--window-wl-node-wl window-wl)))
@@ -692,14 +687,12 @@ BUTTON.  See `rau--pointer-binding' for DATA."
       (when (eq (rau--output-wl-fullscreen-window-wl output-wl) window-wl)
         (setf (rau--output-wl-fullscreen-window-wl output-wl) nil)))))
 
-(defun rau--on-river-window-v1-dimensions-hint (window-wl args)
-  (pcase-let (((map min-width min-height max-width max-height) args))
-    (setf (rau--window-wl-dimensions-hint-min window-wl) `(,min-width . ,min-height)
-          (rau--window-wl-dimensions-hint-max window-wl) `(,max-width . ,max-height))))
+(defun rau--on-river-window-v1-dimensions-hint (window-wl min-width min-height max-width max-height)
+  (setf (rau--window-wl-dimensions-hint-min window-wl) `(,min-width . ,min-height)
+        (rau--window-wl-dimensions-hint-max window-wl) `(,max-width . ,max-height)))
 
-(defun rau--on-river-window-v1-dimensions (window-wl args)
-  (pcase-let* (((map width height) args)
-               (dimensions `(,width . ,height)))
+(defun rau--on-river-window-v1-dimensions (window-wl width height)
+  (let ((dimensions `(,width . ,height)))
     (when-let* (((and (ewc-object-tagged-p window-wl rau--tag-floating)
                       (null (rau--window-wl-actual-dimensions window-wl))))
                 (node-wl (rau--window-wl-node-wl window-wl))
@@ -717,10 +710,9 @@ BUTTON.  See `rau--pointer-binding' for DATA."
       (rau--render-enqueue window-wl 'show))
     (setf (rau--window-wl-actual-dimensions window-wl) dimensions)))
 
-(defun rau--on-river-window-v1-app-id (window-wl args)
-  (pcase-let (((map app-id) args))
-    (when-let* ((app-id (ewc-to-utf8 app-id)))
-      (setf (rau--window-wl-app-id window-wl) app-id))))
+(defun rau--on-river-window-v1-app-id (window-wl app-id)
+  (when-let* ((app-id (ewc-to-utf8 app-id)))
+    (setf (rau--window-wl-app-id window-wl) app-id)))
 
 (defun rau--new-outputframe-window (window-wl title)
   (unless (ewc-object-tagged-p window-wl rau--tag-outputframe)
@@ -736,13 +728,12 @@ BUTTON.  See `rau--pointer-binding' for DATA."
                         title
                         (ewc-object-id window-wl))))
 
-(defun rau--on-river-window-v1-title (window-wl args)
+(defun rau--on-river-window-v1-title (window-wl title)
   "Handle title event for WINDOW-WL.
 Also categorizes the window based on the title prefix into Emacs
 outputframe or external window."
-  (pcase-let* (((map title) args)
-               (title (ewc-to-utf8 title))
-	       (client (rau--state-client rau--state)))
+  (let ((title (ewc-to-utf8 title))
+        (client (rau--state-client rau--state)))
     (setf (rau--window-wl-title window-wl) title)
 
     (if (string-prefix-p "rau-frame-" title)
@@ -761,38 +752,36 @@ outputframe or external window."
                           (ewc-object-id window-wl)
                           name))))
 
-(defun rau--on-river-window-v1-parent (window-wl args)
-  (pcase-let* (((map parent) args))
-    (lgr-debug rau--lgr "parent event for id=%d title=%S parent=%S type-of parent=%S"
+(defun rau--on-river-window-v1-parent (window-wl parent)
+  (lgr-debug rau--lgr "parent event for id=%d title=%S parent=%S type-of parent=%S"
+             (ewc-object-id window-wl)
+             (rau--window-wl-title window-wl)
+             parent
+             (type-of parent))
+  (when-let* ((client (rau--state-client rau--state))
+              (parent-wl (ewc-object-get client parent)))
+    (lgr-debug rau--lgr "Set parent for id=%d title=%S to id=%d title=%S"
                (ewc-object-id window-wl)
                (rau--window-wl-title window-wl)
-               parent
-               (type-of parent))
-    (when-let* ((client (rau--state-client rau--state))
-                (parent-wl (ewc-object-get client parent)))
-      (lgr-debug rau--lgr "Set parent for id=%d title=%S to id=%d title=%S"
-                 (ewc-object-id window-wl)
-                 (rau--window-wl-title window-wl)
-                 (ewc-object-id parent-wl)
-                 (rau--window-wl-title parent-wl))
-      (setf (rau--window-wl-parent-wl window-wl) parent-wl))))
+               (ewc-object-id parent-wl)
+               (rau--window-wl-title parent-wl))
+    (setf (rau--window-wl-parent-wl window-wl) parent-wl)))
 
-(defun rau--on-river-window-v1-fullscreen-requested (window-wl args)
+(defun rau--on-river-window-v1-fullscreen-requested (window-wl output)
   (when (ewc-object-tagged-p window-wl rau--tag-external)
-    (pcase-let* (((map output) args)
-                 (client (rau--state-client rau--state))
-                 (output-wl
-                  ;; Find output for fullscreen window
-                  ;; 1. optional event arg output
-                  ;; 2. output showing window-wl
-                  ;; 3. default output
-                  (or (ewc-object-get client output)
-                      (when-let*
-                          ((frame-wl (rau--frame-wl-for-extwin-wl window-wl)))
-                        (rau--outframe-wl-output-wl frame-wl))
-                      (ewc-object-get client (rau--state-default-output-id rau--state)))))
+    (let* ((client (rau--state-client rau--state))
+           (output-wl
+            ;; Find output for fullscreen window
+            ;; 1. optional event arg output
+            ;; 2. output showing window-wl
+            ;; 3. default output
+            (or (ewc-object-get client output)
+                (when-let*
+                    ((frame-wl (rau--frame-wl-for-extwin-wl window-wl)))
+                  (rau--outframe-wl-output-wl frame-wl))
+                (ewc-object-get client (rau--state-default-output-id rau--state)))))
       (lgr-debug rau--lgr "Fullscreen requested for window %d, output %S."
-        (ewc-object-id window-wl) output)
+                 (ewc-object-id window-wl) output)
       (if (not output-wl)
           (lgr-error rau--lgr "Fullscreen requested for window %d, but no output found"
                      (ewc-object-id window-wl))
@@ -801,49 +790,43 @@ outputframe or external window."
             (rau--fullscreen-exit current-fs output-wl)))
         (rau--fullscreen-enter window-wl output-wl)))))
 
-(defun rau--on-river-window-v1-exit-fullscreen-requested (window-wl _args)
+(defun rau--on-river-window-v1-exit-fullscreen-requested (window-wl)
   (rau--do 'river-output-v1 output-wl rau--state
     (when (eq (rau--output-wl-fullscreen-window-wl output-wl) window-wl)
       (rau--fullscreen-exit window-wl output-wl))))
 
-(defun rau--on-river-window-v1-unreliable-pid (window-wl args)
-  (pcase-let* (((map unreliable-pid) args))
-    (setf (rau--window-wl-pid window-wl) unreliable-pid)))
+(defun rau--on-river-window-v1-unreliable-pid (window-wl unreliable-pid)
+  (setf (rau--window-wl-pid window-wl) unreliable-pid))
 
 ;;;; river-output-v1 listeners
-(defun rau--on-river-output-v1-removed (output-wl _args)
+(defun rau--on-river-output-v1-removed (output-wl)
   (when-let* ((frame-id (rau--output-wl-frame-id output-wl))
               (output-id (ewc-object-id output-wl)))
     (rau--fe #'rau--tasks-enqueue #'rau--task-delete-frame frame-id output-id))
   (when-let* ((ls-output-wl (rau--output-wl-ls-output-wl output-wl)))
     (rau--request ls-output-wl 'destroy)))
 
-(defun rau--on-river-output-v1-position (output-wl args)
-  (pcase-let (((map x y) args))
-    (setf (rau--output-wl-position output-wl) `(,x . ,y))))
+(defun rau--on-river-output-v1-position (output-wl x y)
+  (setf (rau--output-wl-position output-wl) `(,x . ,y)))
 
-(defun rau--on-river-output-v1-dimensions (output-wl args)
-  (pcase-let (((map width height) args))
-    (setf (rau--output-wl-dimensions output-wl) `(,width . ,height))))
+(defun rau--on-river-output-v1-dimensions (output-wl width height)
+  (setf (rau--output-wl-dimensions output-wl) `(,width . ,height)))
 
 ;;;; river-seat-v1 listeners
 
-(defun rau--on-river-seat-v1-pointer-enter (seat-wl args)
-  (pcase-let* (((map window) args))
-    (setf (rau--seat-wl-pointer-in-window-id seat-wl) window)))
+(defun rau--on-river-seat-v1-pointer-enter (seat-wl window)
+  (setf (rau--seat-wl-pointer-in-window-id seat-wl) window))
 
-(defun rau--on-river-seat-v1-pointer-leave (seat-wl _args)
+(defun rau--on-river-seat-v1-pointer-leave (seat-wl)
   (setf (rau--seat-wl-pointer-in-window-id seat-wl) nil))
 
-(defun rau--on-river-seat-v1-window-interaction (seat-wl args)
-  (pcase-let* (((map window) args))
-    (lgr-debug rau--lgr "window interaction with %d" window)
-    (rau--request-focus-for-seat seat-wl window)))
+(defun rau--on-river-seat-v1-window-interaction (seat-wl window)
+  (lgr-debug rau--lgr "window interaction with %d" window)
+  (rau--request-focus-for-seat seat-wl window))
 
-(defun rau--on-river-seat-v1-op-delta (seat-wl args)
-  (pcase-let* (((map dx dy) args)
-               (delta `(,dx . ,dy))
-               (window-wl (rau--seat-wl-op-window-wl seat-wl)))
+(defun rau--on-river-seat-v1-op-delta (seat-wl dx dy)
+  (let ((delta `(,dx . ,dy))
+        (window-wl (rau--seat-wl-op-window-wl seat-wl)))
     (if (not window-wl)
         (lgr-error rau--lgr "op-delta but no op-window-wl")
       (setf (rau--seat-wl-delta seat-wl) delta)
@@ -851,7 +834,7 @@ outputframe or external window."
 
 ;;;; river-pointer-binding-v1 listeners
 
-(defun rau--on-river-pointer-binding-v1-pressed (pb-wl _args)
+(defun rau--on-river-pointer-binding-v1-pressed (pb-wl)
   (let* ((client (rau--state-client rau--state))
          (seat-wl (rau--pointer-binding-wl-seat-wl pb-wl))
          (window-id (rau--seat-wl-pointer-in-window-id seat-wl))
@@ -861,7 +844,7 @@ outputframe or external window."
       (setf (rau--seat-wl-op-window-wl seat-wl) window-wl)
       (funcall on-pressed window-wl seat-wl))))
 
-(defun rau--on-river-pointer-binding-v1-released (pb-wl _args)
+(defun rau--on-river-pointer-binding-v1-released (pb-wl)
   (lgr-debug rau--lgr "pb released")
   (let* ((seat-wl (rau--pointer-binding-wl-seat-wl pb-wl))
          (window-wl (rau--seat-wl-op-window-wl seat-wl))
@@ -876,7 +859,7 @@ outputframe or external window."
 
 ;;;; river-xkb-bindings-v1 protocol
 ;;;; river-xkb-binding-v1 listeners
-(defun rau--on-river-xkb-binding-v1-pressed (binding-wl _args)
+(defun rau--on-river-xkb-binding-v1-pressed (binding-wl)
   (unless (and (rau--state-session-locked rau--state)
                (not (rau--binding-wl-allow-when-locked binding-wl)))
     (let* ((event (rau--binding-wl-event binding-wl))
@@ -897,13 +880,12 @@ outputframe or external window."
 
 ;;;; river-layer-shell-v1 protocol
 ;;;; river-layer-shell-output-v1 listeners
-(defun rau--on-river-layer-shell-output-v1-non-exclusive-area (ls-output-wl args)
-  (pcase-let (((map x y width height) args))
-    (setf (rau--ls-output-wl-non-excl-position ls-output-wl) `(,x . ,y)
-          (rau--ls-output-wl-non-excl-dimensions ls-output-wl) `(,width . ,height))))
+(defun rau--on-river-layer-shell-output-v1-non-exclusive-area (ls-output-wl x y width height)
+  (setf (rau--ls-output-wl-non-excl-position ls-output-wl) `(,x . ,y)
+        (rau--ls-output-wl-non-excl-dimensions ls-output-wl) `(,width . ,height)))
 
 ;;;; river-layer-shell-seat-v1 listeners
-(defun rau--on-river-layer-shell-seat-v1-focus-none (ls-seat-wl _args)
+(defun rau--on-river-layer-shell-seat-v1-focus-none (ls-seat-wl)
   "Give focus back to the last window that had it."
   (rau--request-focus-for-seat (ewc-object-data ls-seat-wl) t))
 

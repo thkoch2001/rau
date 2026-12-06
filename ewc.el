@@ -116,10 +116,11 @@ If SELECT-INTERFACES is non-nil, only read those interfaces."
 
 (defun ewc--read-event (event)
   "Translate one Wayland EVENT dom node into Elisp."
-  `(cons ',(ewc--node-name event)
-         ,(bindat--toplevel 'unpack
-                            (mapcan #'ewc--read-arg
-                                    (dom-by-tag event 'arg)))))
+  (let ((args (dom-by-tag event 'arg)))
+    `(list ',(ewc--node-name event)
+           ',(mapcar #'ewc--node-name args)
+           ,(bindat--toplevel 'unpack
+                              (mapcan #'ewc--read-arg args)))))
 
 (defun ewc--read-request (request opcode)
   "Translate one Wayland REQUEST dom node into Elisp.
@@ -333,16 +334,15 @@ Returns the newly created object."
 
 ;;; ewc event listeners
 
-(defun ewc--on-wl-display-delete-id (client _display-wl args)
+(defun ewc--on-wl-display-delete-id (client _display-wl id)
   "Server acknowledges deletion of object created by client.
 Note that server does not send this event for objects created by
 server (e.g. window, output)."
-  (pcase-let (((map id) args))
-    (unless (ewc-client-id-p id)
-      (error "server sent delete-id for server object id"))
-    (when-let* ((object (ewc-object-get client id)))
-      (ewc-object-remove client object))
-    (push id (ewc-client-free-ids client))))
+  (unless (ewc-client-id-p id)
+    (error "server sent delete-id for server object id"))
+  (when-let* ((object (ewc-object-get client id)))
+    (ewc-object-remove client object))
+  (push id (ewc-client-free-ids client)))
 
 ;;; Wire messages
 
@@ -378,26 +378,25 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
                (_ (unless (< opcode (length events))
                     (error "ewc: Illegal event opcode=%d for if=%s"
                            opcode (ewc-object-interface object))))
-               (spec (nth opcode events))
+               (`(,event ,arg-names ,ue) (nth opcode events))
                (interface (ewc-object-interface object))
-               (event (car spec))
                (ewc-listener (ewc--get-ewc-listener interface event))
                (listeners (ewc-object-listeners object))
                ;; listeners vector is as long as ewc-object-events
                (listener (aref listeners opcode))
-               (ue (cdr spec))
-               (args (and ue (or ewc-listener listener)
-                          (funcall ue))))
+               (args-map (and ue (or ewc-listener listener)
+                          (funcall ue)))
+               (args (and args-map (mapcar (lambda (n) (alist-get n args-map)) arg-names))))
 
     (lgr-debug ewc--lgr "event id=%d if=%s opcode=%s (%s) args=%S"
-               id interface opcode event args)
+               id interface opcode event args-map)
 
     (when ewc-listener
-      (funcall ewc-listener client object args))
+      (apply ewc-listener client object args))
 
     (if listener
         (condition-case-unless-debug err
-            (funcall listener object args)
+            (apply listener object args)
           (error (lgr-error ewc--lgr "listener error id=%d if=%s opcode=%s (%s): %S"
                             id interface opcode event err)))
       (lgr-trace ewc--lgr "no listener if=%s opcode=%s (%s)"
