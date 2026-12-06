@@ -318,7 +318,7 @@ Returns the newly created object."
                           :listeners (cdr (assq interface (ewc-client-listeners client))))))
       (puthash id object (ewc-client-table client))
       (ewc-object-tag client object interface)
-      (lgr-info ewc--lgr "ewc: added object id=%s interface=%s" id interface)
+      (lgr-info ewc--lgr "added object id=%s interface=%s" id interface)
       object)))
 
 (defun ewc--event-index (object event)
@@ -389,7 +389,7 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
                (args (and ue (or ewc-listener listener)
                           (funcall ue))))
 
-    (lgr-debug ewc--lgr "ewc: event id=%d if=%s opcode=%s (%s) args=%S"
+    (lgr-debug ewc--lgr "event id=%d if=%s opcode=%s (%s) args=%S"
                id interface opcode event args)
 
     (when ewc-listener
@@ -398,9 +398,9 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
     (if listener
         (condition-case-unless-debug err
             (funcall listener object args)
-          (error (lgr-error ewc--lgr "ewc: listener error id=%d if=%s opcode=%s (%s): %S"
+          (error (lgr-error ewc--lgr "listener error id=%d if=%s opcode=%s (%s): %S"
                             id interface opcode event err)))
-      (lgr-trace ewc--lgr "ewc: no listener if=%s opcode=%s (%s)"
+      (lgr-trace ewc--lgr "no listener if=%s opcode=%s (%s)"
                  interface opcode event))))
 
 (defun ewc--pack (object-id request-def arguments)
@@ -441,7 +441,7 @@ complete ones."
               (cond
                ((< len 8)
                 (lgr-error ewc--lgr
-                  "ewc: invalid message length %s; dropping buffer" len)
+                  "invalid message length %s; dropping buffer" len)
                 (setf (ewc-client-rx client) "")
                 (setq progress nil))
 
@@ -556,7 +556,7 @@ The network process is set in the CONNECTION slot of CLIENT."
     (unless request-def
       (error "ewc: Interface %s has no request %S (underline?)"
              (ewc-object-interface object) request))
-    (lgr-debug ewc--lgr "ewc: rq %s(%d)::%s(%s)"
+    (lgr-debug ewc--lgr "rq %s(%d)::%s(%s)"
                (ewc-object-interface object)
                id
                request
