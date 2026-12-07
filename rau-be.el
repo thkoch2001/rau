@@ -192,10 +192,11 @@
 
 (eval-and-compile
   (defconst rau--protocol-basenames
-    '(("wayland" wl-display wl-registry wl-callback) ; TODO let ewc add these
+    '("river-layer-shell-v1"
       "river-window-management-v1"
+      "river-workspace-v1"
       "river-xkb-bindings-v1"
-      "river-layer-shell-v1")
+      ("wayland" wl-display wl-registry wl-callback)) ; TODO let ewc add these
     "Wayland protocols used by rau.")
 
   (defun rau--protocol-dir ()
@@ -239,9 +240,10 @@ when used from other files (e.g. tests)."
        rau--protocol-basenames))))
 
 (defconst rau--global-binds
-  '("river_window_manager_v1"
-    "river_xkb_bindings_v1"
-    "river_layer_shell_v1")
+  '("river_layer_shell_v1"
+    "river_window_manager_v1"
+    "river_workspace_manager_v1"
+    "river_xkb_bindings_v1")
   "Wayland globals that rau binds.")
 
 (defconst rau--edges-all 15
