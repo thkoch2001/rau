@@ -465,12 +465,12 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
          (buf (if (string-empty-p rx) chunk (concat rx chunk)))
          (buf-len (length buf))
          (idx 0)
-         (bindat-raw buf))
+         (bindat-raw buf)
+         (msg-head-ue (bindat--type-ue ewc--msg-head)))
     (cl-block nil
       (while (>= buf-len (+ idx 8))
         (pcase-let* ((bindat-idx idx)
-                     ((map id opcode len)
-                      (funcall (bindat--type-ue ewc--msg-head)))
+                     ((map id opcode len) (funcall msg-head-ue))
                      (next-idx (+ idx len)))
            (when (< len 8)
              (lgr-error ewc--lgr
