@@ -344,6 +344,13 @@ server (e.g. window, output)."
     (ewc-object-remove client object))
   (push id (ewc-client-free-ids client)))
 
+(defun ewc--on-wl-callback-done (_client callback-wl _callback_data)
+  (lgr-debug ewc--lgr "received callback done")
+  (let ((callback (ewc-object-data callback-wl)))
+    (if (functionp callback)
+        (funcall callback)
+      (lgr-error ewc--lgr "callback-wl does not contain a function"))))
+
 ;;; Wire messages
 
 (defun ewc-to-utf8 (s)
@@ -363,7 +370,9 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
   ;; TODO a macro should generate this function and inline it
   (cl-case interface
     (wl-display (cl-case event
-                  (delete-id #'ewc--on-wl-display-delete-id)))))
+                  (delete-id #'ewc--on-wl-display-delete-id)))
+    (wl-callback (cl-case event
+                   (done #'ewc--on-wl-callback-done)))))
 
 (defun ewc--event (client str _str-len idx)
   "Parse one Wayland event message STR in CLIENT."
@@ -565,6 +574,17 @@ The network process is set in the CONNECTION slot of CLIENT."
                           " "))
     (process-send-string connection
                          (ewc--pack id request-def arguments))))
+
+(defun ewc-sync (client callback)
+  "Sent a wl_display::sync rq over CLIENT that will trigger CALLBACK."
+  (let* ((display-wl (ewc-object-get client 1))
+         (callback-wl (ewc-object-add client 'wl-callback))
+         (id (ewc-object-id callback-wl)))
+    (unless (functionp callback)
+      (error "given callback is not a function"))
+    (setf (ewc-object-data callback-wl) callback)
+    (ewc-request client display-wl 'sync
+                 `((callback . ,id)))))
 
 (defun ewc-start (interfaces listener-prefix)
   "Setup ewc-client, send get-registry request and return the client.

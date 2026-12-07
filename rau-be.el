@@ -192,7 +192,7 @@
 
 (eval-and-compile
   (defconst rau--protocol-basenames
-    '(("wayland" wl-display wl-registry)
+    '(("wayland" wl-display wl-registry wl-callback) ; TODO let ewc add these
       "river-window-management-v1"
       "river-xkb-bindings-v1"
       "river-layer-shell-v1")
@@ -604,15 +604,7 @@ BUTTON.  See `rau--pointer-binding' for DATA."
                     (interface-len . ,(1+ (string-bytes interface)))
                     (interface . ,interface)
                     (version . ,bind-version)
-                    (id . ,(ewc-object-id global))))
-    (pcase ifsym
-      ('river-layer-shell-v1
-       ;; Attach layer-shell objects to existing outputs/seats in STATE."
-       (rau--do 'river-output-v1 output-wl rau--state
-                (rau--ensure-ls-output output-wl))
-       (rau--do 'river-seat-v1 seat-wl rau--state
-                (rau--ensure-ls-seat seat-wl))
-       (rau--fe #'rau--tasks-enqueue #'run-hooks 'rau-ready-hook)))))
+                    (id . ,(ewc-object-id global))))))
 
 ;;;; river-window-management-v1 Protocol
 ;;;; river-window-manager-v1 listeners
@@ -1080,7 +1072,18 @@ outputframe or external window."
 (defun rau--connect-river ()
   (let* ((interfaces (rau--read-protocols))
          (client (ewc-start interfaces "rau--on-")))
-    (setq rau--state (rau--state-make :client client))))
+    (setq rau--state (rau--state-make :client client))
+    ;; TODO: let ewc provide a hook e.g. ewc-on-globals-registered
+    (ewc-sync client
+              (lambda ()
+                ;; Attach layer-shell objects to existing outputs/seats in STATE.
+                (rau--do 'river-output-v1 output-wl rau--state
+                         (rau--ensure-ls-output output-wl))
+                (rau--do 'river-seat-v1 seat-wl rau--state
+                         (rau--ensure-ls-seat seat-wl))
+                (ewc-sync client
+                          (lambda ()
+                            (rau--fe #'rau--tasks-enqueue #'run-hooks 'rau-ready-hook)))))))
 
 ;;; Remote Procedure Call communication with Frontend
 
