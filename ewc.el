@@ -459,14 +459,11 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
 
 ;;; Connection and process filter
 
-(defun ewc--filter (client)
-  "Return a process filter for CLIENT.
-The filter accumulates partial Wayland messages and dispatches
-complete ones."
-  (lambda (_proc str)
-    (setq str (encode-coding-string str 'binary))
+(defun ewc--filter (proc chunk)
+  (let ((client (process-get proc :ewc-client)))
+    (setq chunk (encode-coding-string chunk 'binary))
     (setf (ewc-client-rx client)
-          (concat (ewc-client-rx client) str))
+          (concat (ewc-client-rx client) chunk))
 
     (let ((progress t))
       (while progress
@@ -577,7 +574,8 @@ The network process is set in the CONNECTION slot of CLIENT."
                       :service nil ;silence warning: "called without required keyword argument :service"
                       :coding 'binary
                       :noquery t
-                      :filter (ewc--filter client)
+                      :filter #'ewc--filter
+                      :plist `(:ewc-client ,client)
                       :sentinel (lambda (_proc msg)
                                   (message "ewc: connection sentinel: %s" msg)))))
     (setf (ewc-client-connection client) connection)))
