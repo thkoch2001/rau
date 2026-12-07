@@ -410,13 +410,8 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
     (wl-callback (cl-case event
                    (done #'ewc--on-wl-callback-done)))))
 
-(defun ewc--event (client str _str-len idx)
-  "Parse one Wayland event message STR in CLIENT."
-  (pcase-let* ((bindat-idx idx)
-               (bindat-raw str)
-               ((map id opcode _len)
-                (funcall (bindat--type-ue ewc--msg-head)))
-               (object (ewc-object-get client id))
+(defun ewc--event (client id opcode)
+  (pcase-let* ((object (ewc-object-get client id))
                (_ (unless (ewc-object-p object)
                     (error "ewc: Event for unknown object id=%s" id)))
                (events (ewc-object-events object))
@@ -480,7 +475,7 @@ complete ones."
               (setq progress nil)
             (pcase-let* ((bindat-raw buf)
                          (bindat-idx 0)
-                         ((map _id _opcode len)
+                         ((map id opcode len)
                           (funcall (bindat--type-ue ewc--msg-head))))
               (cond
                ((< len 8)
@@ -493,13 +488,10 @@ complete ones."
                 ;; Incomplete message; wait for more bytes.
                 (setq progress nil))
 
-               (t
-                (let ((msg (substring buf 0 len)))
-                  (setf (ewc-client-rx client)
-                        (substring buf len))
+               (t (setf (ewc-client-rx client) (substring buf len))
                   (condition-case-unless-debug err
-                      (ewc--event client msg len 0)
-                    (error (message "ewc: dispatch error: %S" err)))))))))))))
+                      (ewc--event client id opcode)
+                    (error (message "ewc: dispatch error: %S" err))))))))))))
 
 (defun ewc-build-listeners (client prefix)
   "Populate the `listeners' slot of CLIENT by scanning the obarray.
