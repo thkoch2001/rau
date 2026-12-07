@@ -214,6 +214,7 @@ This function was defined by ewc-define-data-accessors macro."
   "Global state of the Wayland client.
 
 FREE-IDS list of client ids available for reuse
+GLOBAL-BINDS global interfaces bound by this client
 MAX-ID is the highest client-allocated object id used so far.
 TABLE maps object ids to `ewc-object' structs.
 TAGS maps tag symbols to lists of ewc-object structs.
@@ -222,6 +223,7 @@ RX holds incomplete incoming Wayland bytes."
   (max-id 0 :type integer)
   (connection)
   free-ids
+  global-binds
   (table (make-hash-table) :type hash-table :read-only t)
   (tags (make-hash-table :test 'eq) :type hash-table :read-only t)
   (interfaces nil :type hash-table :read-only t)
@@ -366,6 +368,22 @@ server (e.g. window, output)."
         (funcall callback)
       (lgr-error ewc--lgr "callback-wl does not contain a function"))))
 
+(defun ewc--on-wl-registry-global (client registry-wl name interface version)
+  (when-let* ((ifsym (intern (string-replace "_" "-" interface)))
+              ((member interface (ewc-client-global-binds client)))
+              (xml-version (ewc-interface-version client ifsym))
+              (bind-version
+               (if xml-version (min version xml-version) version))
+              (global (ewc-object-add client ifsym)))
+
+    (lgr-debug ewc--lgr "binding global %s version %s" interface bind-version)
+    (ewc-request client registry-wl 'bind
+                  `((name . ,name)
+                    (interface-len . ,(1+ (string-bytes interface)))
+                    (interface . ,interface)
+                    (version . ,bind-version)
+                    (id . ,(ewc-object-id global))))))
+
 ;;; Wire messages
 
 (defun ewc-to-utf8 (s)
@@ -387,6 +405,8 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
     (wl-display (cl-case event
                   (error #'ewc--on-wl-display-error)
                   (delete-id #'ewc--on-wl-display-delete-id)))
+    (wl-registry (cl-case event
+                   (global #'ewc--on-wl-registry-global)))
     (wl-callback (cl-case event
                    (done #'ewc--on-wl-callback-done)))))
 
@@ -603,12 +623,15 @@ The network process is set in the CONNECTION slot of CLIENT."
     (ewc-request client display-wl 'sync
                  `((callback . ,id)))))
 
-(defun ewc-start (interfaces listener-prefix)
+(defun ewc-start (interfaces global-binds listener-prefix)
   "Setup ewc-client, send get-registry request and return the client.
-INTERFACES are the interfaces as read by ewc-read.  LISTENER-PREFIX is
-the prefix string of event listener functions to be registered with the
-client."
-  (let ((client (ewc-client-make :interfaces interfaces)))
+LISTENER-PREFIX is the prefix string of event listener functions to be
+registered with the client.  For INTERFACES and GLOBAL-BINDS see
+`ewc-client'."
+  (let ((client (ewc-client-make
+                 :interfaces interfaces
+                 :global-binds global-binds)))
+
     (ewc-build-listeners client listener-prefix)
     (ewc-connect client)
     (let ((display-wl (ewc-object-add client 'wl-display))

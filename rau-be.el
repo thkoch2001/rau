@@ -574,25 +574,6 @@ BUTTON.  See `rau--pointer-binding' for DATA."
 
 ;; Order event listeners by their order in the protocol definitions!
 
-;;;; wayland protocol
-;;;; wl-registry listeners
-(defun rau--on-wl-registry-global (registry-wl name interface version)
-  (when-let* ((ifsym (intern (string-replace "_" "-" interface)))
-              (client (rau--state-client rau--state))
-              ((member interface rau--global-binds))
-              (xml-version (ewc-interface-version client ifsym))
-              (bind-version
-               (if xml-version (min version xml-version) version))
-              (global (ewc-object-add client ifsym)))
-
-    (lgr-debug rau--lgr "rau: binding global %s version %s" interface bind-version)
-    (rau--request registry-wl 'bind
-                  `((name . ,name)
-                    (interface-len . ,(1+ (string-bytes interface)))
-                    (interface . ,interface)
-                    (version . ,bind-version)
-                    (id . ,(ewc-object-id global))))))
-
 ;;;; river-window-management-v1 Protocol
 ;;;; river-window-manager-v1 listeners
 (defun rau--on-river-window-manager-v1-unavailable (_wm-wl)
@@ -1058,7 +1039,7 @@ outputframe or external window."
 
 (defun rau--connect-river ()
   (let* ((interfaces (rau--read-protocols))
-         (client (ewc-start interfaces "rau--on-")))
+         (client (ewc-start interfaces rau--global-binds "rau--on-")))
     (setq rau--state (rau--state-make :client client))
     ;; TODO: let ewc provide a hook e.g. ewc-on-globals-registered
     (ewc-sync client
