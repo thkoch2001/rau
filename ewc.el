@@ -56,6 +56,10 @@
   (defconst ewc--id-range-server-start #xff000000
     "Start of the id range for wayland objects allocated by the server."))
 
+(defun ewc--alistp (x)
+  "Strictly check that X is an alist only containing cons."
+  (cl-every #'consp x))
+
 ;;; Read Wayland XML protocols
 
 ;; bindat internal state variables.
@@ -556,6 +560,7 @@ The network process is set in the CONNECTION slot of CLIENT."
 
 (defun ewc-request (client object request &optional arguments)
   "Issue REQUEST with ARGUMENTS on OBJECT using CLIENT."
+  (cl-assert (ewc--alistp arguments) t "arguments not an alist: %S. rq=%s" request)
   (let* ((connection (ewc-client-connection client))
          (request-def (assq request (ewc-object-requests object)))
          (id (ewc-object-id object)))
