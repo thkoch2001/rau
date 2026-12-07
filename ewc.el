@@ -338,6 +338,17 @@ Returns the newly created object."
 
 ;;; ewc event listeners
 
+(defun ewc--on-wl-display-error (client _display-wl object-id code message)
+  (lgr-error ewc--lgr "wl_display error: object-id=%d code=%d message=%s"
+             object-id
+             code
+             (ewc-to-utf8 message))
+  (when-let* ((object (ewc-object-get client object-id)))
+    (lgr-error ewc--lgr "object id=%d interface=%s tags=%S"
+               object-id
+               (ewc-object-interface object)
+               (ewc-object-tags object))))
+
 (defun ewc--on-wl-display-delete-id (client _display-wl id)
   "Server acknowledges deletion of object created by client.
 Note that server does not send this event for objects created by
@@ -374,6 +385,7 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
   ;; TODO a macro should generate this function and inline it
   (cl-case interface
     (wl-display (cl-case event
+                  (error #'ewc--on-wl-display-error)
                   (delete-id #'ewc--on-wl-display-delete-id)))
     (wl-callback (cl-case event
                    (done #'ewc--on-wl-callback-done)))))

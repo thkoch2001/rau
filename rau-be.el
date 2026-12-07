@@ -575,19 +575,6 @@ BUTTON.  See `rau--pointer-binding' for DATA."
 ;; Order event listeners by their order in the protocol definitions!
 
 ;;;; wayland protocol
-;;;; wl-display listeners
-(defun rau--on-wl-display-error (_display-wl object-id code message)
-  (lgr-error rau--lgr "wl_display error: object-id=%d code=%d message=%s"
-             object-id
-             code
-             (ewc-to-utf8 message))
-  (when-let* ((client (rau--state-client rau--state))
-              (object (ewc-object-get client object-id)))
-    (lgr-error rau--lgr "object id=%d interface=%s tags=%S"
-               object-id
-               (ewc-object-interface object)
-               (ewc-object-tags object))))
-
 ;;;; wl-registry listeners
 (defun rau--on-wl-registry-global (registry-wl name interface version)
   (when-let* ((ifsym (intern (string-replace "_" "-" interface)))
