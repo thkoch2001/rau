@@ -465,30 +465,28 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
     (setf (ewc-client-rx client)
           (concat (ewc-client-rx client) chunk))
 
-    (let ((progress t))
-      (while progress
-        (let ((buf (ewc-client-rx client)))
-          (if (< (string-bytes buf) 8)
-              (setq progress nil)
-            (pcase-let* ((bindat-raw buf)
-                         (bindat-idx 0)
-                         ((map id opcode len)
-                          (funcall (bindat--type-ue ewc--msg-head))))
-              (cond
-               ((< len 8)
-                (lgr-error ewc--lgr
-                  "invalid message length %s; dropping buffer" len)
-                (setf (ewc-client-rx client) "")
-                (setq progress nil))
+    (cl-block nil
+      (while (>= (string-bytes (ewc-client-rx client)) 8)
+        (pcase-let* ((buf (ewc-client-rx client))
+                     (bindat-raw buf)
+                     (bindat-idx 0)
+                     ((map id opcode len)
+                      (funcall (bindat--type-ue ewc--msg-head))))
+          (cond
+           ((< len 8)
+            (lgr-error ewc--lgr
+              "invalid message length %s; dropping buffer" len)
+            (setf (ewc-client-rx client) "")
+            (cl-return))
 
-               ((< (string-bytes buf) len)
-                ;; Incomplete message; wait for more bytes.
-                (setq progress nil))
+           ((< (string-bytes buf) len)
+            ;; Incomplete message; wait for more bytes.
+            (cl-return))
 
-               (t (setf (ewc-client-rx client) (substring buf len))
-                  (condition-case-unless-debug err
-                      (ewc--event client id opcode)
-                    (error (message "ewc: dispatch error: %S" err))))))))))))
+           (t (setf (ewc-client-rx client) (substring buf len))
+              (condition-case-unless-debug err
+                  (ewc--event client id opcode)
+                (error (message "ewc: dispatch error: %S" err))))))))))
 
 (defun ewc-build-listeners (client prefix)
   "Populate the `listeners' slot of CLIENT by scanning the obarray.
