@@ -461,7 +461,6 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
 
 (defun ewc--filter (proc chunk)
   (let ((client (process-get proc :ewc-client)))
-    (setq chunk (encode-coding-string chunk 'binary))
     (setf (ewc-client-rx client)
           (concat (ewc-client-rx client) chunk))
 
