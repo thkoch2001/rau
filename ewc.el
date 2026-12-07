@@ -460,32 +460,37 @@ unibyte or multibyte, see struct Lisp_String in src/lisp.h."
 ;;; Connection and process filter
 
 (defun ewc--filter (proc chunk)
-  (let ((client (process-get proc :ewc-client)))
-    (setf (ewc-client-rx client)
-          (concat (ewc-client-rx client) chunk))
-
+  (let* ((client (process-get proc :ewc-client))
+         (rx (ewc-client-rx client))
+         (buf (if (string-empty-p rx) chunk (concat rx chunk)))
+         (buf-len (length buf))
+         (idx 0)
+         (bindat-raw buf))
     (cl-block nil
-      (while (>= (string-bytes (ewc-client-rx client)) 8)
-        (pcase-let* ((buf (ewc-client-rx client))
-                     (bindat-raw buf)
-                     (bindat-idx 0)
+      (while (>= buf-len (+ idx 8))
+        (pcase-let* ((bindat-idx idx)
                      ((map id opcode len)
-                      (funcall (bindat--type-ue ewc--msg-head))))
+                      (funcall (bindat--type-ue ewc--msg-head)))
+                     (next-idx (+ idx len)))
+           (when (< len 8)
+             (lgr-error ewc--lgr
+               "invalid message length %s; dropping buffer" len)
+             (setq idx buf-len)
+             (cl-return))
+
+           (when (> next-idx buf-len)
+             ;; Incomplete message; wait for more bytes.
+             (cl-return))
+
+           (condition-case-unless-debug err
+               (ewc--event client id opcode)
+             (error (message "ewc: dispatch error: %S" err)))
+           (setq idx next-idx))))
+    (setf (ewc-client-rx client)
           (cond
-           ((< len 8)
-            (lgr-error ewc--lgr
-              "invalid message length %s; dropping buffer" len)
-            (setf (ewc-client-rx client) "")
-            (cl-return))
-
-           ((< (string-bytes buf) len)
-            ;; Incomplete message; wait for more bytes.
-            (cl-return))
-
-           (t (setf (ewc-client-rx client) (substring buf len))
-              (condition-case-unless-debug err
-                  (ewc--event client id opcode)
-                (error (message "ewc: dispatch error: %S" err))))))))))
+           ((zerop idx) buf)
+           ((= idx buf-len) "")
+           (t (substring buf idx))))))
 
 (defun ewc-build-listeners (client prefix)
   "Populate the `listeners' slot of CLIENT by scanning the obarray.
