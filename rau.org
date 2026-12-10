@@ -70,12 +70,13 @@ multiple screens) or with an external window. A focus change can happen due to:
 
 * Installation
 
-(TODO: more details needed...)
+** River
 
-This is how I do it:
-
-1. Install [[https://isaacfreund.com/software/river/][River]] and have it start as the desktop session leader.
-2. Put this in river's init file, assuming you use systemd:
+1. Install [[https://isaacfreund.com/software/river/][River]]. Versions after 0.4 could work, versions after 0.5 should
+   work better.
+2. Configure your display manager to start River as the desktop session
+   leader.
+3. Create an init file for River, e.g. like this:
 
 #+BEGIN_SRC sh
 #!/bin/sh
@@ -88,20 +89,23 @@ fi
 exec systemctl --user --wait start rau-emacs.service
 #+END_SRC
 
-3. Install the rau emacs package.
-4. Provide a rau-emacs.service unit that starts emacs and e.g. additionally
-   loads a rau.el file:
+   TODO: This setup is probably not correct, see [[https://github.com/thkoch2001/rau/issues/31][GitHub issue 31]].
+
+** Start Rau Emacs instance
+
+1. Install Emacs with pgtk support
+2. Install the rau Emacs package, e.g. from [[https://melpa.org/#/rau][Melpa]].
+3. Provide a rau-emacs.service unit that starts Emacs and e.g. additionally to
+   the regular loads a rau-init.el file (`ExecStart=emacs --load=%E/emacs/rau-init.el`):
 
 #+BEGIN_SRC emacs-lisp
   (require 'rau)
-  (rau-enable) ; must be called after changes to rau-intercept-prefixes
+  (rau-enable)
 #+END_SRC
 
-Check my [[https://github.com/thkoch2001/general-config][dotfiles]] for the time being for further details.
+Check my [[https://github.com/thkoch2001/general-config][dotfiles]] for the time being for further details:
 
-* Usage
-** Starting rau
-** Intercepted prefix keys
-** Fullscreen
-* Configuration
-* Debugging
+- .config/emacs/rau-*init.el
+- .config/systemd/user/rau-emacs*.*
+- .config/river/init
+- .config/nixos/rau.nix
