@@ -41,6 +41,8 @@
                         rau--modifier-bits))
   :group 'rau)
 
+(defconst rau--border-width 1)
+
 ;;; State structs
 
 (cl-defstruct (rau--output (:constructor rau--output-make))
@@ -294,6 +296,15 @@ See also `rau-on-wl-display-delete-id'."
             (ewc-object-get client object-wl))))
     (ewc-request client o request arguments)))
 
+(defun rau--border-args (r g b a)
+  "Build arguments for set-borders request."
+  `((edges . ,rau--edges-all)
+	(width . ,rau--border-width)
+	(r . ,r) (g . ,g) (b . ,b) (a . ,a)))
+
+(defconst rau--border-no-focus (rau--border-args #xffffffff 0 0 #xffffffff))
+(defconst rau--border-focused (rau--border-args 0 #xffffffff 0 #xffffffff))
+
 ;;; Manage cycle preparation
 
 (defun rau--mark-manage-dirty ()
@@ -344,6 +355,9 @@ See also `rau-on-wl-display-delete-id'."
                  target-id
                  (rau--window-wl-title target-wl))
 
+      (unless (eql target-id (rau--seat-wl-focus-last-id seat-wl))
+        (rau--focus-lost seat-wl))
+
       (rau--request seat-wl 'focus-window `((window . ,target-id)))
       (setf (rau--seat-wl-focus-last-id seat-wl) target-id)
 
@@ -356,7 +370,9 @@ See also `rau-on-wl-display-delete-id'."
         (setf (rau--state-default-output-id rau--state) (ewc-object-id output-wl)))
 
       (when-let* (((ewc-object-tagged-p target-wl rau--tag-external)))
-        (rau--fe #'rau--tasks-enqueue #'rau--task-select-window target-id)))))
+        (if (ewc-object-tagged-p target-wl rau--tag-floating)
+            (rau--request target-wl 'set-borders rau--border-focused)
+          (rau--fe #'rau--tasks-enqueue #'rau--task-select-window target-id))))))
 
 (defun rau--focus-last-floating ()
   (when-let* ((id (rau--state-last-floating-window-id rau--state))
@@ -375,6 +391,13 @@ TARGET is either an ewc-object, an object id or t for last focused."
   (when-let* ((id (if (ewc-object-p target) (ewc-object-id target) target)))
     (setf (rau--seat-wl-focus-requested seat-wl) id)
     (rau--mark-manage-dirty)))
+
+(defun rau--focus-lost (seat-wl)
+  (when-let* ((client (rau--state-client rau--state))
+              (last-id (rau--seat-wl-focus-last-id seat-wl))
+              (last-focused-wl (ewc-object-get client last-id)))
+    (when (ewc-object-tagged-p last-focused-wl rau--tag-floating)
+      (rau--render-enqueue last-focused-wl 'set-borders rau--border-no-focus))))
 
 ;;; Keybindings
 
@@ -603,7 +626,9 @@ BUTTON.  See `rau--pointer-binding' for DATA."
   (rau--request wm-wl 'render-finish))
 
 (defun rau--on-river-window-manager-v1-session-locked (_wm-wl)
-  (setf (rau--state-session-locked rau--state) t))
+  (setf (rau--state-session-locked rau--state) t)
+  (rau--do 'river-seat-v1 seat-wl rau--state
+           (rau--focus-lost seat-wl)))
 
 (defun rau--on-river-window-manager-v1-session-unlocked (_wm-wl)
   (setf (rau--state-session-locked rau--state) nil)
@@ -847,6 +872,13 @@ outputframe or external window."
         (rau--ls-output-wl-non-excl-dimensions ls-output-wl) `(,width . ,height)))
 
 ;;;; river-layer-shell-seat-v1 listeners
+
+(defun rau--on-river-layer-shell-seat-v1-focus-exclusive (ls-seat-wl)
+  (rau--focus-lost (ewc-object-data ls-seat-wl)))
+
+(defun rau--on-river-layer-shell-seat-v1-focus-non-exclusive (ls-seat-wl)
+  (rau--focus-lost (ewc-object-data ls-seat-wl)))
+
 (defun rau--on-river-layer-shell-seat-v1-focus-none (ls-seat-wl)
   "Give focus back to the last window that had it."
   (rau--request-focus-for-seat (ewc-object-data ls-seat-wl) t))
@@ -879,20 +911,16 @@ outputframe or external window."
   (rau--request window-wl 'propose-dimensions '((width . 0) (height . 0)))
   (rau--request window-wl 'use-csd)
   ;; TODO make border customizable
-  (let* ((border-width 1))
-    (rau--request window-wl 'set-borders `((edges . ,rau--edges-all)
-					   (width . ,border-width)
-					   (r . #xffffffff) (g . 0) (b . 0)
-					   (a . #xffffffff)))
-    ;; There's a race condition since the default-output-id could change before
-    ;; the window gets positioned in the dimensions event.
-    (when-let* ((output-id (rau--state-default-output-id rau--state))
-		(client (rau--state-client rau--state))
-		(output-wl (ewc-object-get client output-id))
-		(o-dim (rau--dimensions-for-outputframe output-wl))
-		(max-dim (rau--apply-cons #'- o-dim (+ 10 border-width))))
-      (rau--request window-wl 'set-dimension-bounds
-                    (rau--cons-as max-dim 'max-width 'max-height))))
+  (rau--request window-wl 'set-borders rau--border-no-focus)
+  ;; There's a race condition since the default-output-id could change before
+  ;; the window gets positioned in the dimensions event.
+  (when-let* ((output-id (rau--state-default-output-id rau--state))
+		      (client (rau--state-client rau--state))
+		      (output-wl (ewc-object-get client output-id))
+		      (o-dim (rau--dimensions-for-outputframe output-wl))
+		      (max-dim (rau--apply-cons #'- o-dim (+ 10 rau--border-width))))
+    (rau--request window-wl 'set-dimension-bounds
+                  (rau--cons-as max-dim 'max-width 'max-height)))
   (when-let* ((node-wl (rau--window-wl-node-wl window-wl)))
     (rau--request node-wl 'place-top)))
 
