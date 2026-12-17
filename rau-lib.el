@@ -49,6 +49,18 @@ This can be used for simple two dimensional vector calculations."
   `((,symbol1 . ,(car cons))
     (,symbol2 . ,(cdr cons))))
 
+(defun rau--uint32-p (val)
+  (and (integerp val)
+       (<= 0 val #xffffffff)))
+
+(define-widget 'rau--rgba-color 'lazy
+  "RGBa Color, 32bits"
+  :tag "RGBa Color"
+  :type '(vector (restricted-sexp :tag "Red"   :match-alternatives (rau--uint32-p))
+                 (restricted-sexp :tag "Green" :match-alternatives (rau--uint32-p))
+                 (restricted-sexp :tag "Blue"  :match-alternatives (rau--uint32-p))
+                 (restricted-sexp :tag "Alpha" :match-alternatives (rau--uint32-p))))
+
 ;;; Remote Procedure Calls between front-end and back-end
 
 (defvar rau--rpc-proc nil

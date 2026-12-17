@@ -41,7 +41,22 @@
                         rau--modifier-bits))
   :group 'rau)
 
-(defconst rau--border-width 1)
+(defcustom rau-border-color-focused
+  [0 #xffffffff 0 #xffffffff]
+  "Color for focused floating window border."
+  :type 'rau--rgba-color
+  :group 'rau)
+
+(defcustom rau-border-color-no-focus
+  [#xffffffff 0 0 #xffffffff]
+  "Color for unfocused floating window border."
+  :type 'rau--rgba-color
+  :group 'rau)
+
+(defcustom rau-border-width 1
+  "Width for floating window border."
+  :type 'natnum
+  :group 'rau)
 
 ;;; State structs
 
@@ -296,14 +311,12 @@ See also `rau-on-wl-display-delete-id'."
             (ewc-object-get client object-wl))))
     (ewc-request client o request arguments)))
 
-(defun rau--border-args (r g b a)
+(defun rau--border-args (rgba)
   "Build arguments for set-borders request."
-  `((edges . ,rau--edges-all)
-	(width . ,rau--border-width)
-	(r . ,r) (g . ,g) (b . ,b) (a . ,a)))
-
-(defconst rau--border-no-focus (rau--border-args #xffffffff 0 0 #xffffffff))
-(defconst rau--border-focused (rau--border-args 0 #xffffffff 0 #xffffffff))
+  (pcase-let* ((`[,r ,g ,b ,a] rgba))
+    `((edges . ,rau--edges-all)
+      (width . ,rau-border-width)
+      (r . ,r) (g . ,g) (b . ,b) (a . ,a))))
 
 ;;; Manage cycle preparation
 
@@ -371,7 +384,7 @@ See also `rau-on-wl-display-delete-id'."
 
       (when-let* (((ewc-object-tagged-p target-wl rau--tag-external)))
         (if (ewc-object-tagged-p target-wl rau--tag-floating)
-            (rau--request target-wl 'set-borders rau--border-focused)
+            (rau--request target-wl 'set-borders (rau--border-args rau-border-color-focused))
           (rau--fe #'rau--tasks-enqueue #'rau--task-select-window target-id))))))
 
 (defun rau--focus-last-floating ()
@@ -397,7 +410,7 @@ TARGET is either an ewc-object, an object id or t for last focused."
               (last-id (rau--seat-wl-focus-last-id seat-wl))
               (last-focused-wl (ewc-object-get client last-id)))
     (when (ewc-object-tagged-p last-focused-wl rau--tag-floating)
-      (rau--render-enqueue last-focused-wl 'set-borders rau--border-no-focus))))
+      (rau--render-enqueue last-focused-wl 'set-borders (rau--border-args rau-border-color-no-focus)))))
 
 ;;; Keybindings
 
@@ -910,15 +923,14 @@ outputframe or external window."
   ;; propose 0, allow window do decide its own dimensions
   (rau--request window-wl 'propose-dimensions '((width . 0) (height . 0)))
   (rau--request window-wl 'use-csd)
-  ;; TODO make border customizable
-  (rau--request window-wl 'set-borders rau--border-no-focus)
+  (rau--request window-wl 'set-borders (rau--border-args rau-border-color-no-focus))
   ;; There's a race condition since the default-output-id could change before
   ;; the window gets positioned in the dimensions event.
   (when-let* ((output-id (rau--state-default-output-id rau--state))
 		      (client (rau--state-client rau--state))
 		      (output-wl (ewc-object-get client output-id))
 		      (o-dim (rau--dimensions-for-outputframe output-wl))
-		      (max-dim (rau--apply-cons #'- o-dim (+ 10 rau--border-width))))
+		      (max-dim (rau--apply-cons #'- o-dim (+ 10 rau-border-width))))
     (rau--request window-wl 'set-dimension-bounds
                   (rau--cons-as max-dim 'max-width 'max-height)))
   (when-let* ((node-wl (rau--window-wl-node-wl window-wl)))
