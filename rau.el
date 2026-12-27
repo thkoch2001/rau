@@ -108,7 +108,6 @@ Emacs frame."
   "Make standard frame parameters for a Rau output frame."
   (let ((params `((name . ,(make-temp-name "rau-frame-"))
                   (undecorated . t)
-                  (window-system . pgtk)
                   ;; avoid showing the same rau buffer twice
                   (buffer-predicate . rau--buffer-predicate))))
     (unless (and (integerp rau-menu-bar-height) (> rau-menu-bar-height 0))
@@ -507,6 +506,23 @@ This function should be run from the `rau-ready-hook'."
 
 ;;; fe-state
 
+(defsubst rau--edges-scale (frame)
+  "Calculate pixel scale factor for FRAME.
+The pwayl backend reports edges in device pixels as on x11 in contrast
+to logical pixels in pgtk. River expects logical pixels. So the values
+returned by window-absolute-body-pixel-edges needs to be multiplied with
+the return value of this function.  For pgtk this function should always
+return 1.0.  see: https://codeberg.org/ezemtsov/emacs/issues/19"
+  (/ (frame-scale-factor frame)
+     (alist-get 'scale-factor (frame-monitor-attributes frame))))
+
+(defsubst rau--edges (window scale)
+  "Return WINDOW edges multiplied by SCALE."
+  (mapcar
+   (lambda (edge)
+     (round (* edge scale)))
+   (window-absolute-body-pixel-edges window)))
+
 (defun rau--fe-ui-state ()
   "Build ui-state data to be sent to the backend."
   (let* (frames wins)
@@ -515,14 +531,14 @@ This function should be run from the `rau-ready-hook'."
                        (* (or rau-menu-bar-height 0) (or (frame-parameter f 'menu-bar-lines) 0))))
             (frame-id (frame-id f))
             (window-id (frame-parameter f 'rau--window-id))
-            (output-id (frame-parameter f 'rau--output-id)))
+            (output-id (frame-parameter f 'rau--output-id))
+            (scale (rau--edges-scale f)))
         (when (or window-id output-id)
           (push `[,frame-id ,window-id ,output-id] frames))
         (dolist (w (window-list f 'no-minibuffer))
           (when-let* ((buffer (window-buffer w))
                       (window-id (buffer-local-value 'rau--window-id buffer)))
-            (pcase-let* ((edges (window-inside-absolute-pixel-edges w))
-                         (`(,left ,top ,right ,bottom) edges)
+            (pcase-let* ((`(,left ,top ,right ,bottom) (rau--edges w scale))
                          (position `(,left . ,(+ top offset)))
                          (dimensions-override (and (buffer-local-boundp 'rau--dimensions buffer)
                                                 (buffer-local-value 'rau--dimensions buffer)))
@@ -580,8 +596,8 @@ separate function so that it can be overridden for testing."
 (defun rau-enable ()
   "Enable the rau window manager for river.
 Call this function once when starting Emacs inside of river."
-  (unless (eq window-system 'pgtk)
-    (user-error "Rau requires a pgtk Emacs on Wayland"))
+  (unless (or (eq window-system 'pgtk) (eq window-system 'pwayl))
+    (user-error "Rau requires Emacs on Wayland (pgtk or pwayl)"))
 
   (when rau--fe-state
     (user-error "Rau is already running"))
