@@ -527,6 +527,7 @@ return 1.0.  see: https://codeberg.org/ezemtsov/emacs/issues/19"
   "Build ui-state data to be sent to the backend."
   (let* (frames wins)
     (dolist (f (frame-list))
+      (when (string-prefix-p "rau-frame-" (frame-parameter f 'name))
       (let ((offset (+ (* (or rau-tool-bar-height 0) (or (frame-parameter f 'tool-bar-lines) 0))
                        (* (or rau-menu-bar-height 0) (or (frame-parameter f 'menu-bar-lines) 0))))
             (frame-id (frame-id f))
@@ -544,7 +545,7 @@ return 1.0.  see: https://codeberg.org/ezemtsov/emacs/issues/19"
                                                 (buffer-local-value 'rau--dimensions buffer)))
                          (dimensions (or dimensions-override
                                          `(,(- right left) . ,(- bottom top)))))
-              (push `[,window-id ,frame-id ,position ,dimensions] wins))))))
+              (push `[,window-id ,frame-id ,position ,dimensions] wins)))))))
     `[,(sort frames) ,(sort wins)]))
 
 (defun rau--send-fe-ui-state ()
