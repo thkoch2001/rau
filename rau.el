@@ -509,10 +509,10 @@ This function should be run from the `rau-ready-hook'."
 (defsubst rau--edges-scale (frame)
   "Calculate pixel scale factor for FRAME.
 The pwayl backend reports edges in device pixels as on x11 in contrast
-to logical pixels in pgtk. River expects logical pixels. So the values
-returned by window-absolute-body-pixel-edges needs to be multiplied with
-the return value of this function.  For pgtk this function should always
-return 1.0.  see: https://codeberg.org/ezemtsov/emacs/issues/19"
+to logical pixels in pgtk.  River expects logical pixels.  So the values
+returned by `window-absolute-body-pixel-edges' needs to be multiplied
+with the return value of this function.  For pgtk this function should
+always return 1.0.  see: https://codeberg.org/ezemtsov/emacs/issues/19"
   (/ (frame-scale-factor frame)
      (alist-get 'scale-factor (frame-monitor-attributes frame))))
 
