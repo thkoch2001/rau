@@ -69,6 +69,10 @@ be set for each setup individually by trial-and-error.  This is
 experimental!"
   :type 'integer)
 
+(defcustom rau-inhibit-startup-message nil
+  "Non-nil inhibits the startup message when `rau-enable' is called."
+  :type 'boolean)
+
 (defvar rau--fe-state nil
   "Current global rau WM front-end state.")
 
@@ -607,7 +611,8 @@ Call this function once when starting Emacs inside of river."
     (user-error "There should be exactly one frame when starting Rau"))
   (modify-frame-parameters nil (rau--make-outputframe-parameters))
 
-  (message "Launching rau (pure Elisp) ...")
+  (unless rau-inhibit-startup-message
+    (message "Launching rau (pure Elisp) ..."))
 
   (rau--safeguards)
 
