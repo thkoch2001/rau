@@ -607,7 +607,7 @@ Call this function once when starting Emacs inside of river."
     (user-error "There should be exactly one frame when starting Rau"))
   (modify-frame-parameters nil (rau--make-outputframe-parameters))
 
-  (message "Launching rau (pure Elisp) ...")
+  (lgr-info rau--lgr "Launching rau (pure Elisp) ...")
 
   (rau--safeguards)
 
