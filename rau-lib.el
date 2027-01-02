@@ -12,6 +12,14 @@
 
 (require 'lgr)
 
+;; Fix https://github.com/Fuco1/emacs-lgr/issues/3 for older lgr versions
+(with-eval-after-load 'lgr
+  (unless (or current-time-list
+              (fboundp 'lgr-current-time))
+    (cl-defmethod lgr-log :around ((_this lgr-logger) _level _message &rest _meta)
+      (let ((current-time-list t))
+        (cl-call-next-method)))))
+
 (defvar rau--lgr (lgr-get-logger "rau"))
 
 (defconst rau--modifier-bits
