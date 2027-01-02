@@ -69,6 +69,13 @@ be set for each setup individually by trial-and-error.  This is
 experimental!"
   :type 'integer)
 
+(defcustom rau-frame-initial-buffer "*scratch*"
+  "Initial buffer to display in a new rau frame.
+The value can be either a string naming a buffer, or a function
+taking no arguments that returns a buffer or a buffer name."
+  :type '(choice (string :tag "Buffer name")
+                 (function :tag "Function returning buffer")))
+
 (defvar rau--fe-state nil
   "Current global rau WM front-end state.")
 
@@ -174,12 +181,19 @@ used in event listeners."
   (and (not (string-prefix-p " " (buffer-name buffer)))
        (not (with-current-buffer buffer (derived-mode-p 'rau-mode)))))
 
+(defun rau-get-initial-buffer ()
+  "Return the initial buffer specified by `rau-frame-initial-buffer'."
+  (let ((b (if (functionp rau-frame-initial-buffer)
+               (funcall rau-frame-initial-buffer)
+             rau-frame-initial-buffer)))
+    (get-buffer-create b)))
+
 (defun rau--make-frame ()
   "Make frame for a new output that will not show a `rau-mode' buffer.
 `make-frame' assigns the current buffer to the new frame.  So we need to
 wrap it in a `with-current-buffer'."
   (let ((buffer (or (cl-find-if #'rau--good-new-frame-buffer-p (buffer-list))
-                    (get-buffer-create "*scratch*"))))
+                    (get-buffer-create (rau-get-initial-buffer)))))
     (with-current-buffer buffer
       (make-frame (rau--make-outputframe-parameters)))))
 
